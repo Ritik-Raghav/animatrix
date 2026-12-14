@@ -1,0 +1,200 @@
+/*
+ * Blue Pencil design tokens. DESIGN.md explains every value; change both together.
+ * Dark ("Graphite") is the default on :root; light ("Paper") applies under .light.
+ */
+
+:root {
+  color-scheme: dark;
+
+  --bg: #1d1e20;
+  --panel: #26272a;
+  --panel-2: #2e3033;
+  --well: #18191b;
+  --stage: #18191b;
+  --rule: #34363a;
+  --rule-strong: #45474c;
+
+  --text: #ecedee;
+  --text-2: #9a9ca1;
+  --text-3: #7a7d82;
+
+  --blue: #8fd2e8;
+  --on-blue: #16191b;
+  --red: #f66a6e;
+  --green: #7cc79a;
+  --amber: #e6b85c;
+
+  --blue-wash: color-mix(in oklab, var(--blue) 14%, transparent);
+  --red-wash: color-mix(in oklab, var(--red) 14%, transparent);
+  --green-wash: color-mix(in oklab, var(--green) 14%, transparent);
+  --amber-wash: color-mix(in oklab, var(--amber) 14%, transparent);
+
+  --shadow-float: 0 16px 40px -12px rgb(0 0 0 / 0.6), 0 2px 6px rgb(0 0 0 / 0.3);
+
+  /* Theme-independent: they sit on or behind the graphite stage in both themes. */
+  --scrim: rgb(10 11 12 / 0.55);
+  --frame-edge: rgb(255 255 255 / 0.06);
+  --frame-badge: rgb(10 11 12 / 0.78);
+  --frame-badge-text: #ecedee;
+
+  --dur-fast: 120ms;
+  --dur-base: 180ms;
+  --dur-slow: 240ms;
+  --dur-signature: 640ms;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.1, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+
+  --sidebar-expanded: 240px;
+  --sidebar-collapsed: 56px;
+  --header-height: 56px;
+}
+
+.light {
+  color-scheme: light;
+
+  --bg: #f2f3f4;
+  --panel: #ffffff;
+  --panel-2: #e9ebed;
+  --well: #e7e9eb;
+  --rule: #dcdfe2;
+  --rule-strong: #c3c7cc;
+
+  --text: #1b1c1e;
+  --text-2: #5b5f66;
+  --text-3: #80848a;
+
+  --blue: #16698a;
+  --on-blue: #ffffff;
+  --red: #b42c35;
+  --green: #22714a;
+  --amber: #7e570d;
+
+  --blue-wash: color-mix(in oklab, var(--blue) 12%, transparent);
+  --red-wash: color-mix(in oklab, var(--red) 10%, transparent);
+  --green-wash: color-mix(in oklab, var(--green) 10%, transparent);
+  --amber-wash: color-mix(in oklab, var(--amber) 12%, transparent);
+
+  --shadow-float: 0 16px 40px -14px rgb(27 28 30 / 0.28), 0 2px 6px rgb(27 28 30 / 0.08);
+}
+
+/* Only these values exist in the app: Tailwind's defaults are reset. */
+@theme {
+  --color-*: initial;
+  --text-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --font-*: initial;
+
+  --font-sans:
+    "Instrument Sans Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", "Liberation Mono", monospace;
+
+  /* Bringhurst's classic scale, in px, with line heights. */
+  --text-11: 11px;
+  --text-11--line-height: 14px;
+  --text-12: 12px;
+  --text-12--line-height: 16px;
+  --text-13: 13px;
+  --text-13--line-height: 18px;
+  --text-14: 14px;
+  --text-14--line-height: 20px;
+  --text-16: 16px;
+  --text-16--line-height: 24px;
+  --text-18: 18px;
+  --text-18--line-height: 24px;
+  --text-21: 21px;
+  --text-21--line-height: 26px;
+  --text-24: 24px;
+  --text-24--line-height: 28px;
+  --text-36: 36px;
+  --text-36--line-height: 40px;
+  --text-48: 48px;
+  --text-48--line-height: 48px;
+  --text-60: 60px;
+  --text-60--line-height: 60px;
+  --text-72: 72px;
+  --text-72--line-height: 72px;
+
+  --radius-chip: 4px;
+  --radius-control: 6px;
+  --radius-float: 10px;
+  /* Full rounding has one job: status dots, avatars and indicator marks. Never controls. */
+  --radius-mark: 9999px;
+
+  --ease-out: cubic-bezier(0.2, 0.7, 0.1, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+@theme inline {
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-panel-2: var(--panel-2);
+  --color-well: var(--well);
+  --color-stage: var(--stage);
+  --color-rule: var(--rule);
+  --color-rule-strong: var(--rule-strong);
+  --color-text: var(--text);
+  --color-text-2: var(--text-2);
+  --color-text-3: var(--text-3);
+  --color-blue: var(--blue);
+  --color-on-blue: var(--on-blue);
+  --color-red: var(--red);
+  --color-green: var(--green);
+  --color-amber: var(--amber);
+  --color-blue-wash: var(--blue-wash);
+  --color-red-wash: var(--red-wash);
+  --color-green-wash: var(--green-wash);
+  --color-amber-wash: var(--amber-wash);
+  --color-scrim: var(--scrim);
+  --color-frame-edge: var(--frame-edge);
+  --color-frame-badge: var(--frame-badge);
+  --color-frame-badge-text: var(--frame-badge-text);
+
+  --shadow-float: var(--shadow-float);
+}
+
+/* Type roles from DESIGN.md section 4. Use these instead of combining size, weight and width by hand. */
+@utility type-display {
+  font-size: clamp(36px, 2.4rem + 2vw, 60px);
+  line-height: 1;
+  font-weight: 600;
+  font-stretch: 82%;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+@utility type-title {
+  font-size: clamp(24px, 1.2rem + 1vw, 36px);
+  line-height: 1.1;
+  font-weight: 600;
+  font-stretch: 85%;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+@utility type-heading {
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 600;
+  font-stretch: 90%;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+@utility type-label {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+}
+@utility type-meta {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  font-stretch: 85%;
+}
+@utility type-micro {
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 500;
+  font-stretch: 80%;
+  letter-spacing: 0.01em;
+}
