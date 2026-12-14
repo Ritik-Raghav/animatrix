@@ -1,0 +1,29 @@
+{
+  "name": "@animatrix/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Animatrix background workers (BullMQ).",
+  "scripts": {
+    "dev": "tsx watch --clear-screen=false src/index.ts",
+    "build": "node build.mjs",
+    "start": "node dist/index.js",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:int": "vitest run --config vitest.int.config.ts"
+  },
+  "dependencies": {
+    "@animatrix/shared": "workspace:*",
+    "bullmq": "6.7.14",
+    "ioredis": "6.2.0",
+    "pino": "10.4.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@animatrix/config": "workspace:*",
+    "esbuild": "0.28.2",
+    "testcontainers": "12.2.2",
+    "tsx": "4.23.16"
+  }
+}
