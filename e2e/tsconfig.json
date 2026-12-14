@@ -1,0 +1,8 @@
+{
+  "extends": "@animatrix/config/tsconfig/node.json",
+  "include": [".", "../playwright.config.ts"],
+  "compilerOptions": {
+    "lib": ["ES2024", "DOM"],
+    "allowImportingTsExtensions": true
+  }
+}

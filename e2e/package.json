@@ -1,0 +1,13 @@
+{
+  "name": "@animatrix/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@animatrix/config": "workspace:*"
+  }
+}
