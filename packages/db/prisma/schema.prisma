@@ -1,0 +1,496 @@
+// Animatrix database schema.
+// The domain model is described in docs/ARCHITECTURE.md (section 5).
+// Enum values for StepKind, StepState and QueueName mirror @animatrix/shared; a test keeps them in sync.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Enums ──────────────────────────────────────────────────────────────────
+
+enum Role {
+  owner
+  editor
+  viewer
+}
+
+enum ProjectMode {
+  guided
+  autopilot
+}
+
+enum ProjectStatus {
+  active
+  archived
+}
+
+enum StepKind {
+  pitches
+  research
+  hooks
+  beats
+  script
+  voice
+  timeline
+  styleframes
+  scenes
+  sound
+  render
+  publish
+  retention
+}
+
+enum StepState {
+  blocked
+  ready
+  queued
+  running
+  awaiting_review
+  approved
+  locked
+  stale
+  failed
+}
+
+enum ProviderKind {
+  llm
+  tts
+}
+
+enum ProviderStatus {
+  untested
+  connected
+  invalid
+  unreachable
+}
+
+enum ArtefactKind {
+  pitches
+  research
+  hooks
+  beats
+  script
+  voice
+  timeline
+  styleframes
+  scenes
+  mix
+  render
+  qc_report
+  publish_kit
+  retention
+}
+
+enum VersionAuthor {
+  user
+  ai
+}
+
+enum QueueName {
+  system
+  llm
+  tts
+  align
+  render
+  media
+}
+
+enum JobState {
+  queued
+  running
+  succeeded
+  failed
+  cancelled
+}
+
+enum AssetKind {
+  image
+  audio
+  video
+  font
+  document
+  other
+}
+
+enum LessonSource {
+  retention
+  user
+}
+
+enum ModelTier {
+  recommended
+  supported
+  weak
+}
+
+// ─── Accounts ───────────────────────────────────────────────────────────────
+
+model User {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  /// Always stored lower-cased.
+  email           String    @unique
+  name            String?
+  passwordHash    String?
+  emailVerifiedAt DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  sessions      Session[]
+  oauthAccounts OAuthAccount[]
+  memberships   Membership[]
+  notifications Notification[]
+  comments      Comment[]
+}
+
+model Session {
+  /// SHA-256 of the random session token; the token itself is only ever in the cookie.
+  id         String   @id
+  userId     String   @db.Uuid
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+  userAgent  String?
+  ip         String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model OAuthAccount {
+  provider       String
+  providerUserId String
+  userId         String   @db.Uuid
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([provider, providerUserId])
+  @@index([userId])
+}
+
+// ─── Workspaces ─────────────────────────────────────────────────────────────
+
+model Workspace {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  name      String
+  /// Niche, audience, spelling variant, length range, words per minute, house rules.
+  profile   Json      @default("{}")
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
+
+  memberships         Membership[]
+  brandKit            BrandKit?
+  providerCredentials ProviderCredential[]
+  stageModelSettings  StageModelSetting[]
+  projects            Project[]
+  topicQueue          TopicQueueItem[]
+  assets              Asset[]
+  lessons             Lesson[]
+}
+
+model Membership {
+  userId      String   @db.Uuid
+  workspaceId String   @db.Uuid
+  role        Role
+  createdAt   DateTime @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@id([userId, workspaceId])
+  @@index([workspaceId])
+}
+
+model BrandKit {
+  workspaceId  String   @id @db.Uuid
+  preset       String   @default("neon-space-lab")
+  palette      Json     @default("[]")
+  fonts        Json     @default("{}")
+  logoAssetIds String[] @default([])
+  /// Intro/outro, watermark, glow rules.
+  rules        Json     @default("{}")
+  updatedAt    DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+model TopicQueueItem {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  workspaceId String   @db.Uuid
+  title       String
+  pitch       Json?
+  /// Fractional index for drag-and-drop ordering without renumbering.
+  position    String
+  projectId   String?  @unique @db.Uuid
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project   Project?  @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, position])
+}
+
+// ─── AI providers ───────────────────────────────────────────────────────────
+
+model ProviderCredential {
+  id           String         @id @default(uuid(7)) @db.Uuid
+  workspaceId  String         @db.Uuid
+  kind         ProviderKind
+  provider     String
+  label        String
+  /// AES-256-GCM ciphertext of the API key (null for local providers without auth).
+  ciphertext   Bytes?
+  iv           Bytes?
+  authTag      Bytes?
+  keyVersion   Int?
+  /// Last 4 characters, for display only.
+  keyHint      String?
+  baseUrl      String?
+  status       ProviderStatus @default(untested)
+  lastTestedAt DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  workspace          Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  stageModelSettings StageModelSetting[]
+
+  @@unique([workspaceId, provider, label])
+  @@index([workspaceId, kind])
+}
+
+model StageModelSetting {
+  id                   String   @id @default(uuid(7)) @db.Uuid
+  workspaceId          String   @db.Uuid
+  stage                StepKind
+  providerCredentialId String   @db.Uuid
+  model                String
+  params               Json     @default("{}")
+  /// 0 = primary, 1.. = fallbacks in order.
+  fallbackOrder        Int      @default(0)
+
+  workspace          Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  providerCredential ProviderCredential @relation(fields: [providerCredentialId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, stage, fallbackOrder])
+}
+
+model ModelCapability {
+  provider   String
+  model      String
+  checkedAt  DateTime  @default(now())
+  jsonOk     Boolean
+  contextOk  Boolean
+  latencyMs  Int?
+  tier       ModelTier
+
+  @@id([provider, model])
+}
+
+// ─── Projects and the pipeline ──────────────────────────────────────────────
+
+model Project {
+  id            String        @id @default(uuid(7)) @db.Uuid
+  workspaceId   String        @db.Uuid
+  title         String
+  slug          String
+  mode          ProjectMode   @default(guided)
+  status        ProjectStatus @default(active)
+  /// Brand kit as it was when the project started, so later edits don't change it.
+  brandSnapshot Json?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  deletedAt     DateTime?
+
+  workspace  Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  steps      Step[]
+  topicItem  TopicQueueItem?
+
+  @@unique([workspaceId, slug])
+  @@index([workspaceId, status, updatedAt])
+}
+
+model Step {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  projectId   String    @db.Uuid
+  kind        StepKind
+  state       StepState @default(blocked)
+  lockedAt    DateTime?
+  staleReason String?
+  /// Optimistic concurrency: incremented on every state change.
+  version     Int       @default(0)
+  updatedAt   DateTime  @updatedAt
+
+  project   Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  artefacts Artefact[]
+  jobs      Job[]
+
+  @@unique([projectId, kind])
+}
+
+model Artefact {
+  id               String       @id @default(uuid(7)) @db.Uuid
+  stepId           String       @db.Uuid
+  kind             ArtefactKind
+  currentVersionId String?      @unique @db.Uuid
+  createdAt        DateTime     @default(now())
+
+  step           Step              @relation(fields: [stepId], references: [id], onDelete: Cascade)
+  versions       ArtefactVersion[] @relation("ArtefactVersions")
+  currentVersion ArtefactVersion?  @relation("CurrentVersion", fields: [currentVersionId], references: [id], onDelete: SetNull)
+
+  @@unique([stepId, kind])
+}
+
+model ArtefactVersion {
+  id              String        @id @default(uuid(7)) @db.Uuid
+  artefactId      String        @db.Uuid
+  n               Int
+  parentVersionId String?       @db.Uuid
+  /// Shape depends on the artefact kind; validated with the Zod schema from @animatrix/shared on every write.
+  content         Json
+  createdBy       VersionAuthor
+  modelUsed       String?
+  promptVersion   String?
+  note            String?
+  approvedAt      DateTime?
+  createdAt       DateTime      @default(now())
+
+  artefact      Artefact          @relation("ArtefactVersions", fields: [artefactId], references: [id], onDelete: Cascade)
+  currentOf     Artefact?         @relation("CurrentVersion")
+  parentVersion ArtefactVersion?  @relation("VersionParent", fields: [parentVersionId], references: [id], onDelete: SetNull)
+  children      ArtefactVersion[] @relation("VersionParent")
+  assetUsages   AssetUsage[]
+  comments      Comment[]
+
+  @@unique([artefactId, n])
+}
+
+model Job {
+  /// Same id as the BullMQ job.
+  id             String    @id
+  stepId         String?   @db.Uuid
+  queue          QueueName
+  kind           String
+  state          JobState  @default(queued)
+  progress       Int       @default(0)
+  attempts       Int       @default(0)
+  error          Json?
+  idempotencyKey String?   @unique
+  requestId      String?
+  createdAt      DateTime  @default(now())
+  startedAt      DateTime?
+  finishedAt     DateTime?
+
+  step         Step?         @relation(fields: [stepId], references: [id], onDelete: SetNull)
+  usageRecords UsageRecord[]
+
+  @@index([stepId])
+  @@index([state, queue])
+}
+
+// ─── Assets ─────────────────────────────────────────────────────────────────
+
+model Asset {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  workspaceId String    @db.Uuid
+  kind        AssetKind
+  storageKey  String    @unique
+  fileName    String
+  mime        String
+  bytes       BigInt
+  sha256      String
+  /// Audio licence: source URL, licence type, attribution, Content ID status.
+  licence     Json?
+  /// Duration, loudness, dimensions, …
+  meta        Json      @default("{}")
+  createdAt   DateTime  @default(now())
+  deletedAt   DateTime?
+
+  workspace Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  usages    AssetUsage[]
+
+  @@index([workspaceId, kind])
+  @@index([sha256])
+}
+
+model AssetUsage {
+  assetId           String @db.Uuid
+  artefactVersionId String @db.Uuid
+
+  asset           Asset           @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  artefactVersion ArtefactVersion @relation(fields: [artefactVersionId], references: [id], onDelete: Cascade)
+
+  @@id([assetId, artefactVersionId])
+  @@index([artefactVersionId])
+}
+
+// ─── Usage, learning, collaboration ─────────────────────────────────────────
+
+model UsageRecord {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  jobId        String
+  provider     String
+  model        String
+  inputTokens  Int      @default(0)
+  outputTokens Int      @default(0)
+  /// Cost in millionths of a US dollar.
+  costMicros   BigInt   @default(0)
+  gpuSeconds   Float    @default(0)
+  createdAt    DateTime @default(now())
+
+  job Job @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId])
+  @@index([provider, createdAt])
+}
+
+model Lesson {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  workspaceId String       @db.Uuid
+  source      LessonSource
+  text        String
+  appliesTo   StepKind[]
+  createdAt   DateTime     @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+model Comment {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  artefactVersionId String    @db.Uuid
+  authorId          String    @db.Uuid
+  /// Line ID, beat ID or frame number the comment points at.
+  anchor            Json
+  body              String
+  resolvedAt        DateTime?
+  createdAt         DateTime  @default(now())
+
+  artefactVersion ArtefactVersion @relation(fields: [artefactVersionId], references: [id], onDelete: Cascade)
+  author          User            @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([artefactVersionId])
+}
+
+model Notification {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String    @db.Uuid
+  type      String
+  payload   Json      @default("{}")
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+}

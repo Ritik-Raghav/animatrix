@@ -1,0 +1,4 @@
+{
+  "extends": "@animatrix/config/tsconfig/node.json",
+  "include": ["src", "prisma.config.ts"]
+}
