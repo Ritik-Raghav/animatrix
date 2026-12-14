@@ -1,0 +1,51 @@
+{
+  "name": "animatrix",
+  "private": true,
+  "description": "Turn a topic into a finished, publish-ready animated explainer video.",
+  "type": "module",
+  "packageManager": "bun@1.4.2",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "e2e"
+  ],
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "test:int": "turbo run test:int --concurrency=1",
+    "test:e2e": "playwright test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "db:migrate": "bun run --cwd packages/db migrate:dev",
+    "db:studio": "bun run --cwd packages/db studio",
+    "infra:up": "docker compose -f infra/docker-compose.yml up -d postgres redis",
+    "infra:down": "docker compose -f infra/docker-compose.yml down",
+    "stack:up": "docker compose -f infra/docker-compose.yml up -d --build",
+    "check": "bun run format:check && bun run lint && bun run lint:design && bun run typecheck && bun run test",
+    "qa:visual": "node e2e/visual-qa.ts",
+    "lint:design": "node packages/config/design-lint.ts --self-test"
+  },
+  "devDependencies": {
+    "@animatrix/config": "workspace:*",
+    "@axe-core/playwright": "4.14.1",
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.66.0",
+    "@types/node": "24.19.5",
+    "eslint": "10.17.0",
+    "eslint-config-prettier": "10.2.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "eslint-plugin-react-refresh": "0.5.8",
+    "globals": "17.15.0",
+    "prettier": "3.10.3",
+    "turbo": "2.11.14",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0",
+    "vitest": "5.1.2"
+  }
+}
