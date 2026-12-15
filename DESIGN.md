@@ -50,7 +50,7 @@ One design at every size. The Bezier-handle variant is for illustrations only, n
 
 `graphite` versions go on dark backgrounds, `paper` versions on light ones.
 
-**Lockup proportions.** The mark is 2.3× the wordmark's x-height and centres on the x-height; the gap is 0.28× the mark. In the app, use the `Lockup` component, which keeps these proportions.
+**Lockup proportions.** The mark is 2.3× the wordmark's x-height and centres on the x-height; the gap is 0.28× the mark. In the app, use the `Lockup` component, which keeps these proportions. In the sidebar and the phone drawer the mark is 28 px and the wordmark 17.5 px tall.
 
 **Clear space.** Keep at least the height of the wordmark's x-height clear on every side.
 
@@ -127,7 +127,8 @@ One family: **Instrument Sans** (OFL, self-hosted from `@fontsource-variable/ins
 
 - **4 px grid.** Use Tailwind's spacing scale (multiples of 4 px). Common steps: 4, 8, 12, 16, 24, 32, 48, 64.
 - **Shell:** sidebar 240 px expanded, 56 px collapsed; header 56 px.
-- **Pages** ("desk" pages such as Home): content max 1280 px, 12 columns, 24 px gutters, 32 px page padding (16 px on phones).
+- **Pages** ("desk" pages): content max 1280 px, 12 columns, 24 px gutters, 32 px page padding (16 px on phones).
+- **Home and the topic queue** are a single 1024 px column, read top to bottom, with every section sharing one left edge. Home holds the composer and three short lists only: Waiting for you, In production and Up next (the first three topics). Sections are separated by space (56–64 px), each list starts with one hairline, and rows are one line on desktop. Anything that would add a fourth list belongs on its own screen: queue editing is on Topic queue, decision history is in each project preview, and scene templates are chosen from the composer.
 - **Editors** (timeline, storyboard): full bleed, resizable panels, no max width.
 - Group siblings with `gap`, not margins.
 
@@ -152,18 +153,18 @@ One family: **Instrument Sans** (OFL, self-hosted from `@fontsource-variable/ins
 
 ## 8. Components
 
-| Component             | Variants                                                                                      | Notes                                                                                                                                |
-| --------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Button                | `primary` (blue fill), `secondary` (hairline), `ghost`, `danger` (red text, hairline), `icon` | Height 32 (sm), 36 (md), 44 (lg). Label stays when loading; a spinner replaces the icon so width doesn't jump.                       |
-| Input / textarea      | default, invalid (red border + message)                                                       | 6 px radius, `--rule-strong` border, `--panel-2` fill on panels. Placeholder uses `--text-2`.                                        |
-| Composer              | the large prompt field on Home and in the workspace                                           | The one place a field is display-sized. Submit with Ctrl/Cmd+Enter.                                                                  |
-| Segmented control     | for small exclusive choices (aspect ratio, view mode)                                         | Selected segment gets `--panel-2` and `--text`.                                                                                      |
-| Chip                  | `rough` (blue), `key` (red), `done` (green), `waiting` (amber), `neutral`                     | 4 px radius, hairline border in the status colour at 45%. Only for real state.                                                       |
-| Progress strip        | 13 ticks, one per pipeline step                                                               | Done ticks `--text-2`, current tick `--blue`, waiting-for-you tick `--amber`.                                                        |
-| Thumbnail             | `clean` (artwork) or `rough` (blue line sketch)                                               | 16:9 on `--stage`; rough means the project hasn't reached animation yet.                                                             |
-| Menu, popover, dialog | —                                                                                             | 10 px radius, `--panel`, `--shadow-float`, 1 px `--rule-strong`.                                                                     |
-| Toast                 | success, error, info                                                                          | Bottom right; error toasts say how to fix the problem.                                                                               |
-| Empty state           | —                                                                                             | A short sentence saying what will appear and one action to make it appear. A rough sketch may illustrate it; no icon tiles, no glow. |
+| Component             | Variants                                                                                      | Notes                                                                                                                                                           |
+| --------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Button                | `primary` (blue fill), `secondary` (hairline), `ghost`, `danger` (red text, hairline), `icon` | Height 32 (sm), 36 (md), 44 (lg). Label stays when loading; a spinner replaces the icon so width doesn't jump.                                                  |
+| Input / textarea      | default, invalid (red border + message)                                                       | 6 px radius, `--rule-strong` border, `--panel-2` fill on panels. Placeholder uses `--text-2`.                                                                   |
+| Composer              | the large prompt field on Home and in the workspace                                           | The one place a field is display-sized. Its options sit in one row inside the field: input mode, then format and template as menus. Submit with Ctrl/Cmd+Enter. |
+| Segmented control     | for small exclusive choices (aspect ratio, view mode)                                         | Selected segment uses `--panel-2` and `--text`. For two choices, a blue edge slides with the selection over `--dur-base`.                                       |
+| Chip                  | `rough` (blue), `key` (red), `done` (green), `waiting` (amber), `neutral`                     | 4 px radius, hairline border in the status colour at 45%. Only for real state.                                                                                  |
+| Progress strip        | 13 ticks, one per pipeline step                                                               | Done ticks `--text-2`, current tick `--blue`, waiting-for-you tick `--amber`.                                                                                   |
+| Thumbnail             | `clean` (artwork) or `rough` (blue line sketch)                                               | 16:9 on `--stage`; rough means the project hasn't reached animation yet.                                                                                        |
+| Menu, popover, dialog | —                                                                                             | 10 px radius, `--panel`, `--shadow-float`, 1 px `--rule-strong`.                                                                                                |
+| Toast                 | success, error, info                                                                          | Bottom right; error toasts say how to fix the problem.                                                                                                          |
+| Empty state           | —                                                                                             | A short sentence saying what will appear and one action to make it appear. A rough sketch may illustrate it; no icon tiles, no glow.                            |
 
 ## 9. Interaction states
 
@@ -193,6 +194,7 @@ One family: **Instrument Sans** (OFL, self-hosted from `@fontsource-variable/ins
 
 - Animate only `transform` and `opacity` (and `clip-path` for the signature reveal).
 - Motion answers an action. No looping decorative animation; the only continuous motion allowed is a live indicator (a running job's progress, a playing video).
+- Dialogs stay horizontally centred throughout the transition. Layout owns placement. The panel rises 6 px and fades in over `--dur-base`, then fades out with the scrim over `--dur-fast`. Home previews sit at the viewport centre and scroll internally on short screens.
 - Page enter: content fades in over `--dur-slow` with a 4 px rise. No per-section staggers.
 - Respect `prefers-reduced-motion`: movement becomes an instant change or a fade; the signature reveal becomes a cut.
 - Never block input while something animates.

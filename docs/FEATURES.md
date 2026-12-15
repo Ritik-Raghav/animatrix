@@ -232,6 +232,8 @@
 
 ## F06: Projects and the pipeline board (P0)
 
+**Current frontend:** The Projects list uses the same sample studio service as Home. Search titles, filter by status, step or updated month, and sort by date or title. Select a video to inspect its frame, pipeline position and pending decisions. Below 1280 px, the preview expands inside the list. Start a video opens the Home composer. Saving, approvals, board and timeline views remain planned.
+
 **Purpose:** one project = one video. The board shows every step, its status and what needs the user.
 
 **Variations**
@@ -746,6 +748,8 @@
 
 ## F28: App shell: settings, themes, shortcuts, accessibility (P0)
 
+**Home frontend:** Home is one column: the composer, then Waiting for you, In production and the first three topics of Up next. Topic and script drafts are separate and held in memory across in-app navigation, including from the topic queue. The composer remembers each mode’s selection and scroll position. Script mode estimates narration time from whitespace-separated words at 150 words per minute until workspace pacing is available. The estimate does not block submission. Format and scene template are menus in the composer’s option row; a template can be attached or cleared there. Choosing a queued topic (on Home or on Topic queue) switches to Topic, focuses the composer and offers undo on replacement. Topic queue holds the full queue: add a title and optional hook, edit a topic, or remove it and use Undo to restore its position. Drag the frame with a mouse or touch, or use the arrow buttons. The blue line marks the drop position. Escape cancels a drag. Queue edits stay in local browser storage. Frames open project previews. Each frame shows the project’s status colour, current step and position in the 13-step pipeline. On narrow screens, swipe or use the reel controls. Inside a preview, use the previous and next buttons or the left and right arrow keys to compare projects, and undo a decision from the project’s recent activity. A review opened from a preview has a Back to preview action. Sample reviews show title and thumbnail options, Shorts scripts or a sound cue sheet. Decisions and queue order are stored in this browser. Waiting for you lists each pending action with the project and date, and offers undo for the latest decision. Script reviews include estimated narration times and cue sheets show timestamps. These previews do not run jobs, publish content or generate media. Draft submission still requires a provider.
+
 **Variations**
 
 - **Command palette** (Ctrl/Cmd+K): navigate, run actions, switch workspace.
@@ -765,6 +769,7 @@
 | F28-T04 | E     | No horizontal scroll at 375 px width; approve flow works on a phone             |
 | F28-T05 | E     | Lighthouse: performance ≥ 90, accessibility 100 on the dashboard                |
 | F28-T06 | E     | Delete → toast → Undo restores the item                                         |
+| F28-T07 | E     | Direct visits to /assets and /assets/ both open the library                     |
 
 ---
 
