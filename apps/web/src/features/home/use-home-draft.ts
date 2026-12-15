@@ -15,6 +15,8 @@ interface HomeDraft {
   topic: string;
   script: string;
   template: SceneTemplate | null;
+  /** The Topic queue item the topic came from, so a project started from it takes it. */
+  topicId: string | null;
 }
 const draftKey = ["home", "draft"];
 const emptyDraft: HomeDraft = {
@@ -23,6 +25,7 @@ const emptyDraft: HomeDraft = {
   topic: "",
   script: "",
   template: null,
+  topicId: null,
 };
 
 /**
@@ -57,7 +60,7 @@ export function useHomeDraft() {
         },
       });
     }
-    update({ mode: "topic", topic: text });
+    update({ mode: "topic", topic: text, topicId: topic.id });
   };
   return { draft, update, takeTopic };
 }

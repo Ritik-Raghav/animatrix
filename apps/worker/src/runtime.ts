@@ -7,6 +7,7 @@ import { QUEUE_PREFIX, type QueueName } from "@animatrix/shared";
 import { Worker } from "bullmq";
 import { Redis } from "ioredis";
 import type { Logger } from "pino";
+import { redisPublisher } from "./events";
 import { startHeartbeat } from "./heartbeat";
 import { createLlmProcessor } from "./queues/llm";
 import { createSystemProcessor } from "./queues/system";
@@ -53,6 +54,10 @@ export async function startWorker({
   const connection = new Redis(redisUrl, { maxRetriesPerRequest: null });
   connection.on("error", (err) => logger.warn({ err: err.message }, "redis connection error"));
 
+  // Plain commands (live events, the GPU lock) don't share BullMQ's blocking connection.
+  const commands = llm || tts ? new Redis(redisUrl, { maxRetriesPerRequest: 2 }) : null;
+  commands?.on("error", (err) => logger.warn({ err: err.message }, "redis connection error"));
+
   const queues: QueueName[] = ["system"];
   const workers: Worker[] = [];
   function consume(queue: QueueName, worker: Worker) {
@@ -75,17 +80,22 @@ export async function startWorker({
     // Network-bound, so several at once (ARCHITECTURE.md section 8.1).
     consume(
       "llm",
-      new Worker("llm", createLlmProcessor({ ...llm, logger }), {
-        connection,
-        prefix: QUEUE_PREFIX,
-        concurrency: 8,
-      }),
+      new Worker(
+        "llm",
+        createLlmProcessor({
+          ...llm,
+          logger,
+          ...(commands ? { publish: redisPublisher(commands) } : {}),
+        }),
+        {
+          connection,
+          prefix: QUEUE_PREFIX,
+          concurrency: 8,
+        },
+      ),
     );
   }
-  // Plain commands (the GPU lock) don't share BullMQ's blocking connection.
-  const commands = tts ? new Redis(redisUrl, { maxRetriesPerRequest: 2 }) : null;
   if (tts && commands) {
-    commands.on("error", (err) => logger.warn({ err: err.message }, "redis connection error"));
     queues.push("tts");
     // One at a time: local voices need the whole graphics card (section 8.1).
     consume(

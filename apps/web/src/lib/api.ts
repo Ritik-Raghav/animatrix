@@ -35,12 +35,16 @@ export async function apiSend<S extends z.ZodType>(
   path: string,
   schema: S | null,
   body?: unknown,
+  headers: Record<string, string> = {},
 ): Promise<z.infer<S>> {
   const res = await send(path, {
     method,
     ...(body === undefined
-      ? {}
-      : { body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }),
+      ? { headers }
+      : {
+          body: JSON.stringify(body),
+          headers: { "Content-Type": "application/json", ...headers },
+        }),
   });
   if (!schema || res.status === 204) return undefined as z.infer<S>;
   return schema.parse(await res.json());

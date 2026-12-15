@@ -1,5 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { useSampleStudio } from "./sample-studio";
+
+test.beforeEach(({ page }) => useSampleStudio(page));
 
 /** Waits for every finite animation (page and card fade-ins) so axe measures final colours. */
 async function settle(page: Page) {

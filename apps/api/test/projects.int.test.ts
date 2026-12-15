@@ -1,0 +1,379 @@
+import type { AddressInfo } from "node:net";
+import { createPrismaClient, type Database } from "@animatrix/db";
+import {
+  projectViewSchema,
+  studioSchema,
+  type LlmJobData,
+  type ProjectView,
+  type StepKind,
+} from "@animatrix/shared";
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from "@testcontainers/postgresql";
+import request from "supertest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { createApp } from "../src/app";
+import { ensureLocalWorkspace, LOCAL_WORKSPACE } from "../src/modules/ai/workspace";
+import { memoryEventBus } from "../src/modules/projects/events";
+import { ok, silentLogger } from "../src/test/helpers";
+import { migrate } from "./migrate";
+
+const W = "/api/v1/workspaces/current";
+const PITCHES = [
+  {
+    title: "The Sun Shouldn't Be Shining",
+    hook: "By ordinary physics, the Sun shouldn't shine.",
+    journey: ["Too cold to fuse", "Quantum tunnelling", "A slow burn"],
+    surprises: ["Protons cheat"],
+    reveal: "The Sun shines because particles borrow their way through walls.",
+  },
+  {
+    title: "Why the Sun Is So Slow",
+    hook: "Light made today in the Sun's core leaves it in 100,000 years.",
+    journey: ["The core", "The random walk", "The surface"],
+    surprises: ["Photons get lost"],
+    reveal: "Sunlight is ancient by the time it escapes.",
+  },
+];
+
+describe("projects, steps and the topic queue against real Postgres (M3a)", () => {
+  let pg: StartedPostgreSqlContainer;
+  let db: Database;
+  let bus: ReturnType<typeof memoryEventBus>;
+  const enqueued: LlmJobData[] = [];
+
+  beforeAll(async () => {
+    pg = await new PostgreSqlContainer("postgres:17-alpine").start();
+    migrate(pg.getConnectionUri());
+    db = createPrismaClient({ connectionString: pg.getConnectionUri() });
+    await ensureLocalWorkspace(db);
+  });
+
+  afterAll(async () => {
+    await db?.$disconnect();
+    await pg?.stop();
+  });
+
+  beforeEach(async () => {
+    await db.topicQueueItem.deleteMany();
+    await db.project.deleteMany();
+    await db.job.deleteMany();
+    await db.stageModelSetting.deleteMany();
+    await db.providerCredential.deleteMany();
+    enqueued.length = 0;
+    bus = memoryEventBus();
+  });
+
+  const app = () =>
+    createApp({
+      logger: silentLogger,
+      version: "test",
+      mode: "full",
+      probes: { database: ok, redis: ok, workers: () => Promise.resolve([]) },
+      projects: {
+        db,
+        events: bus,
+        heartbeatMs: 50,
+        enqueue: (data) => {
+          enqueued.push(data);
+          return Promise.resolve();
+        },
+      },
+    });
+
+  async function create(server: ReturnType<typeof app>, body: object) {
+    const res = await request(server).post(`${W}/projects`).send(body);
+    expect(res.status).toBe(201);
+    return projectViewSchema.parse(res.body);
+  }
+
+  const titles = (body: unknown) =>
+    (body as { queue: { title: string }[] }).queue.map((t) => t.title);
+  const step = (p: ProjectView, kind: StepKind) => p.steps.find((s) => s.kind === kind)!;
+
+  async function pitchesModel() {
+    const provider = await db.providerCredential.create({
+      data: { workspaceId: LOCAL_WORKSPACE.id, kind: "llm", provider: "ollama", label: "Ollama" },
+    });
+    await db.stageModelSetting.create({
+      data: {
+        workspaceId: LOCAL_WORKSPACE.id,
+        stage: "pitches",
+        providerCredentialId: provider.id,
+        model: "granite4.2:3b",
+        fallbackOrder: 0,
+      },
+    });
+  }
+
+  /** What the worker does when it finishes: a draft version, and the step waits for review. */
+  async function draft(p: ProjectView) {
+    const s = step(p, "pitches");
+    const artefact = await db.artefact.create({ data: { stepId: s.id, kind: "pitches" } });
+    const v = await db.artefactVersion.create({
+      data: { artefactId: artefact.id, n: 1, content: { pitches: PITCHES }, createdBy: "ai" },
+    });
+    await db.artefact.update({ where: { id: artefact.id }, data: { currentVersionId: v.id } });
+    await db.step.update({
+      where: { id: s.id },
+      data: { state: "awaiting_review", version: { increment: 1 } },
+    });
+    return projectViewSchema.parse(
+      (await request(app()).get(`${W}/projects/${p.id}`).expect(200)).body,
+    );
+  }
+
+  it("F06-T03: creates a project with every step, the first one ready", async () => {
+    const server = app();
+    const p = await create(server, { topic: "Why the Sun shines", format: "explainer" });
+    expect(p).toMatchObject({
+      title: "Why the Sun shines",
+      slug: "why-the-sun-shines",
+      currentStep: "pitches",
+      brief: { topic: "Why the Sun shines", hook: "", format: "explainer" },
+    });
+    expect(p.steps).toHaveLength(13);
+    expect(step(p, "pitches")).toMatchObject({ state: "ready", runnable: true, current: null });
+    expect(step(p, "research")).toMatchObject({ state: "blocked", runnable: false });
+    const again = await create(server, { topic: "Why the Sun shines" });
+    expect(again.slug).toBe("why-the-sun-shines-2");
+    expect(bus.events).toContainEqual({ type: "project", projectId: p.id });
+  });
+
+  it("starts the Pitches step only with a model, once per idempotency key", async () => {
+    const server = app();
+    const p = await create(server, { topic: "Absolute zero" });
+    const s = step(p, "pitches");
+    const none = await request(server)
+      .post(`${W}/projects/${p.id}/steps/pitches/run`)
+      .send({ version: s.version });
+    expect(none.status).toBe(409);
+    expect(none.body.detail).toBe("Choose a model for Pitches on AI providers first.");
+
+    await pitchesModel();
+    const first = await request(server)
+      .post(`${W}/projects/${p.id}/steps/pitches/run`)
+      .set("Idempotency-Key", "run-1")
+      .send({ version: s.version, count: 4 })
+      .expect(202);
+    const repeat = await request(server)
+      .post(`${W}/projects/${p.id}/steps/pitches/run`)
+      .set("Idempotency-Key", "run-1")
+      .send({ version: s.version, count: 4 })
+      .expect(202);
+    expect(repeat.body.jobId).toBe(first.body.jobId);
+    expect(enqueued).toEqual([
+      {
+        kind: "step_run",
+        jobId: first.body.jobId,
+        workspaceId: LOCAL_WORKSPACE.id,
+        projectId: p.id,
+        stepId: s.id,
+        step: "pitches",
+        count: 4,
+      },
+    ]);
+    expect(step(first.body.project as ProjectView, "pitches").state).toBe("queued");
+    // A later step isn't built yet.
+    const research = await request(server)
+      .post(`${W}/projects/${p.id}/steps/research/run`)
+      .send({ version: 0 });
+    expect(research.status).toBe(409);
+    expect(research.body.detail).toMatch(/isn't available yet/);
+  });
+
+  it("F07-T07: two approvals of the same draft can't both win", async () => {
+    const server = app();
+    const p = await draft(await create(server, { topic: "Light never ages" }));
+    const version = step(p, "pitches").version;
+    const results = await Promise.all(
+      [0, 1].map((choice) =>
+        request(server)
+          .post(`${W}/projects/${p.id}/steps/pitches/approve`)
+          .send({ version, choice }),
+      ),
+    );
+    expect(results.map((r) => r.status).sort()).toEqual([200, 409]);
+    const stale = await request(server)
+      .post(`${W}/projects/${p.id}/steps/pitches/approve`)
+      .send({ version, choice: 0 });
+    expect(stale.status).toBe(409);
+  });
+
+  it("F08: picking a pitch names the video, opens research and shows on Home", async () => {
+    const server = app();
+    const p = await draft(await create(server, { topic: "The Sun" }));
+    const s = step(p, "pitches");
+    await request(server)
+      .post(`${W}/projects/${p.id}/steps/pitches/approve`)
+      .send({ version: s.version })
+      .expect(422);
+    const approved = projectViewSchema.parse(
+      (
+        await request(server)
+          .post(`${W}/projects/${p.id}/steps/pitches/approve`)
+          .send({ version: s.version, choice: 1 })
+          .expect(200)
+      ).body,
+    );
+    expect(approved.title).toBe("Why the Sun Is So Slow");
+    expect(step(approved, "pitches")).toMatchObject({ state: "approved", current: { choice: 1 } });
+    expect(step(approved, "research").state).toBe("ready");
+    expect(approved.currentStep).toBe("research");
+
+    const studio = studioSchema.parse((await request(server).get(`${W}/studio`).expect(200)).body);
+    expect(studio.activity[0]).toMatchObject({
+      projectId: p.id,
+      text: "Pitch chosen: Why the Sun Is So Slow",
+    });
+
+    // Undo: the pick is taken back and research waits again.
+    const reopened = projectViewSchema.parse(
+      (
+        await request(server)
+          .post(`${W}/projects/${p.id}/steps/pitches/reopen`)
+          .send({ version: step(approved, "pitches").version })
+          .expect(200)
+      ).body,
+    );
+    expect(step(reopened, "pitches")).toMatchObject({
+      state: "awaiting_review",
+      current: { choice: null, approvedAt: null },
+    });
+    expect(step(reopened, "research").state).toBe("blocked");
+  });
+
+  it("F07: a hand edit is a new version, and an old one can be restored", async () => {
+    const server = app();
+    const p = await draft(await create(server, { topic: "The Moon" }));
+    const edited = PITCHES.map((x, i) => (i === 0 ? { ...x, title: "The Moon Is Leaving" } : x));
+    const bad = await request(server)
+      .post(`${W}/projects/${p.id}/steps/pitches/versions`)
+      .send({ version: step(p, "pitches").version, content: { pitches: [] } });
+    expect(bad.status).toBe(422);
+    const v2 = projectViewSchema.parse(
+      (
+        await request(server)
+          .post(`${W}/projects/${p.id}/steps/pitches/versions`)
+          .send({ version: step(p, "pitches").version, content: { pitches: edited } })
+          .expect(201)
+      ).body,
+    );
+    expect(step(v2, "pitches")).toMatchObject({
+      versionCount: 2,
+      current: { n: 2, createdBy: "user", note: "Edited by hand" },
+    });
+    const v3 = projectViewSchema.parse(
+      (
+        await request(server)
+          .post(`${W}/projects/${p.id}/steps/pitches/versions/1/restore`)
+          .send({ version: step(v2, "pitches").version })
+          .expect(201)
+      ).body,
+    );
+    expect(step(v3, "pitches").current).toMatchObject({
+      n: 3,
+      note: "Restored version 1",
+      content: { pitches: PITCHES },
+    });
+    const versions = await request(server)
+      .get(`${W}/projects/${p.id}/steps/pitches/versions`)
+      .expect(200);
+    expect((versions.body as { versions: { n: number }[] }).versions.map((v) => v.n)).toEqual([
+      3, 2, 1,
+    ]);
+  });
+
+  it("starts from a pitch chosen on Home, and a deleted project returns its topic", async () => {
+    const server = app();
+    const added = await request(server)
+      .post(`${W}/topic-queue`)
+      .send({ title: "Absolute zero", hook: "The coldest place is on Earth." })
+      .expect(201);
+    const p = await create(server, {
+      topic: "Absolute zero",
+      topicItemId: added.body.id,
+      pitch: PITCHES[0],
+    });
+    expect(p.title).toBe(PITCHES[0]!.title);
+    expect(step(p, "pitches")).toMatchObject({
+      state: "approved",
+      current: { createdBy: "user", choice: 0 },
+    });
+    expect(step(p, "research").state).toBe("ready");
+    expect((await request(server).get(`${W}/topic-queue`).expect(200)).body.queue).toEqual([]);
+    await request(server)
+      .post(`${W}/projects`)
+      .send({ topic: "Absolute zero", topicItemId: added.body.id })
+      .expect(409);
+
+    await request(server).delete(`${W}/projects/${p.id}`).expect(204);
+    await request(server).get(`${W}/projects/${p.id}`).expect(404);
+    expect(titles((await request(server).get(`${W}/topic-queue`).expect(200)).body)).toEqual([
+      "Absolute zero",
+    ]);
+  });
+
+  it("F06-T06: keeps the topic queue in order, with inserts and edits", async () => {
+    const server = app();
+    for (const title of ["A", "B", "C"])
+      await request(server).post(`${W}/topic-queue`).send({ title }).expect(201);
+    const restored = await request(server)
+      .post(`${W}/topic-queue`)
+      .send({ title: "Back", hook: "", index: 1 })
+      .expect(201);
+    expect(titles(restored.body)).toEqual(["A", "Back", "B", "C"]);
+    const queue = (restored.body as { queue: { id: string }[] }).queue;
+    const reversed = [...queue].reverse().map((t) => t.id);
+    const ordered = await request(server)
+      .put(`${W}/topic-queue/order`)
+      .send({ ids: reversed })
+      .expect(200);
+    expect(titles(ordered.body)).toEqual(["C", "B", "Back", "A"]);
+    await request(server)
+      .put(`${W}/topic-queue/order`)
+      .send({ ids: reversed.slice(1) })
+      .expect(409);
+    const edited = await request(server)
+      .patch(`${W}/topic-queue/${queue[0]!.id}`)
+      .send({ title: "A2", hook: "First line" })
+      .expect(200);
+    expect(edited.body.queue).toContainEqual(
+      expect.objectContaining({ title: "A2", hook: "First line" }),
+    );
+  });
+
+  it("F23: streams events over SSE and lists jobs with their project", async () => {
+    const server = app();
+    await pitchesModel();
+    const listener = server.listen(0);
+    const port = (listener.address() as AddressInfo).port;
+    try {
+      const controller = new AbortController();
+      const res = await fetch(`http://127.0.0.1:${port}${W}/events`, { signal: controller.signal });
+      expect(res.headers.get("content-type")).toMatch(/text\/event-stream/);
+      const reader = res.body!.getReader();
+      const p = await create(server, { topic: "Streaming" });
+      let text = "";
+      while (!text.includes(p.id))
+        text += new TextDecoder().decode((await reader.read()).value as Uint8Array);
+      expect(text).toMatch(
+        new RegExp(`id: \\d+\\ndata: \\{"type":"project","projectId":"${p.id}"\\}`),
+      );
+      controller.abort();
+
+      await request(server)
+        .post(`${W}/projects/${p.id}/steps/pitches/run`)
+        .send({ version: step(p, "pitches").version })
+        .expect(202);
+      const jobs = await request(server).get("/api/v1/jobs").expect(200);
+      expect(jobs.body.jobs[0]).toMatchObject({
+        queue: "llm",
+        kind: "step_run",
+        state: "queued",
+        project: { id: p.id, title: "Streaming" },
+        step: "pitches",
+      });
+    } finally {
+      listener.close();
+    }
+  });
+});

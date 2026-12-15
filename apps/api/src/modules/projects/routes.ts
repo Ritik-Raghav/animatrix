@@ -1,0 +1,764 @@
+import { randomUUID } from "node:crypto";
+import type { Database, Prisma } from "@animatrix/db";
+import {
+  approveStepBodySchema,
+  CLI_PROVIDERS,
+  createProjectBodySchema,
+  initialStates,
+  isPlanError,
+  jobErrorSchema,
+  orderTopicsBodySchema,
+  pitchesContentSchema,
+  plan,
+  requestChangesBodySchema,
+  runStepBodySchema,
+  RUNNABLE_STEPS,
+  saveTopicBodySchema,
+  saveVersionBodySchema,
+  STEP_CONTENT,
+  STEP_KINDS,
+  STEPS,
+  stepActionBodySchema,
+  updateProjectBodySchema,
+  type ActivityView,
+  type JobListItem,
+  type StepAction,
+  type StepKind,
+  type StudioEvent,
+  type TopicItem,
+} from "@animatrix/shared";
+import { Router, type Request } from "express";
+import { z } from "zod";
+import { HttpError } from "../../errors";
+import type { EnqueueLlmJob } from "../ai/routes";
+import { requireHost } from "../ai/host";
+import { resolveWorkspace } from "../ai/workspace";
+import type { EventBus } from "./events";
+import {
+  findProject,
+  projectInclude,
+  toProjectView,
+  toVersionView,
+  type ProjectRow,
+} from "./views";
+
+export interface ProjectRouteDeps {
+  db: Database;
+  mode: "full" | "demo";
+  enqueue: EnqueueLlmJob;
+  events: EventBus;
+  /** How often the SSE stream sends a keep-alive comment. */
+  heartbeatMs?: number;
+}
+
+const uuid = z.uuid();
+const LABEL = Object.fromEntries(STEPS.map((s) => [s.kind, s.label])) as Record<StepKind, string>;
+/** The stage whose model runs each step (AI providers → Step models). */
+const STEP_STAGE: Partial<Record<StepKind, StepKind>> = { pitches: "pitches" };
+/** The artefact each writing step produces. */
+const ARTEFACT_OF: Partial<
+  Record<StepKind, "pitches" | "research" | "hooks" | "beats" | "script">
+> = {
+  pitches: "pitches",
+  research: "research",
+  hooks: "hooks",
+  beats: "beats",
+  script: "script",
+};
+
+function workspaceOf(req: Request): string {
+  const id = resolveWorkspace(req.params.workspaceId as string | undefined);
+  if (!id) throw HttpError.notFound("No workspace with that id.");
+  return id;
+}
+
+function stepKind(value: unknown): StepKind {
+  const parsed = z.enum(STEP_KINDS).safeParse(value);
+  if (!parsed.success) throw HttpError.notFound("No step with that name.");
+  return parsed.data;
+}
+
+const slugify = (s: string) =>
+  s
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^\w\s-]/g, "")
+    .trim()
+    .replace(/[\s_-]+/g, "-")
+    .slice(0, 60)
+    .replace(/-+$/, "") || "video";
+
+/** Fractional-ish ordering: positions are zero-padded integers with room between them. */
+const position = (i: number) => String((i + 1) * 1024).padStart(12, "0");
+
+function topicView(row: { id: string; title: string; pitch: unknown; createdAt: Date }): TopicItem {
+  const hook = z.object({ hook: z.string() }).safeParse(row.pitch);
+  return {
+    id: row.id,
+    title: row.title,
+    hook: hook.success ? hook.data.hook : "",
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+const CONFLICT = "This step changed somewhere else. Reload to see the latest, then try again.";
+
+/**
+ * Projects, their steps and versions, the topic queue, the Home overview, jobs and live
+ * events (F06, F07, F08, F23; ARCHITECTURE.md sections 6 and 9).
+ */
+export function projectsRouter(deps: ProjectRouteDeps): Router {
+  const router = Router();
+  const { db, events } = deps;
+  if (deps.mode === "demo") return router;
+
+  const publish = (workspaceId: string, event: StudioEvent) =>
+    events.publish(workspaceId, event).catch(() => undefined);
+
+  async function project(workspaceId: string, id: unknown): Promise<ProjectRow> {
+    const parsed = uuid.safeParse(id);
+    const row = parsed.success ? await findProject(db, workspaceId, parsed.data) : null;
+    if (!row) throw HttpError.notFound("No project with that id.");
+    return row;
+  }
+
+  /**
+   * Applies a state-machine action to a project inside one transaction. The step's version
+   * must match what the caller saw, so two approvals can't both win (F07-T07).
+   */
+  async function act(
+    tx: Prisma.TransactionClient,
+    row: ProjectRow,
+    kind: StepKind,
+    action: StepAction,
+    expected: number | null,
+  ) {
+    const snapshot = row.steps.map((s) => ({
+      kind: s.kind,
+      state: s.state,
+      hasDraft: Boolean(s.artefacts[0]?.currentVersionId),
+    }));
+    const target = row.steps.find((s) => s.kind === kind)!;
+    if (expected !== null && target.version !== expected) throw HttpError.conflict(CONFLICT);
+    const result = plan(snapshot, kind, action);
+    if (isPlanError(result)) throw HttpError.conflict(result.message);
+    for (const change of result.changes) {
+      const step = row.steps.find((s) => s.kind === change.kind)!;
+      const updated = await tx.step.updateMany({
+        where: { id: step.id, version: step.version, state: change.from },
+        data: {
+          state: change.to,
+          version: { increment: 1 },
+          lockedAt: change.to === "locked" ? new Date() : null,
+          staleReason: change.to === "stale" ? `${LABEL[kind]} changed after this was made.` : null,
+        },
+      });
+      if (!updated.count) throw HttpError.conflict(CONFLICT);
+    }
+    await tx.project.update({ where: { id: row.id }, data: { updatedAt: new Date() } });
+    return result.changes;
+  }
+
+  async function reply(workspaceId: string, id: string) {
+    return toProjectView((await findProject(db, workspaceId, id))!);
+  }
+
+  // ─── Home overview ────────────────────────────────────────────────────────
+
+  router.get("/workspaces/:workspaceId/studio", async (req, res) => {
+    const workspaceId = workspaceOf(req);
+    const [projects, queue, approved] = await Promise.all([
+      db.project.findMany({
+        where: { workspaceId, deletedAt: null, status: "active" },
+        include: projectInclude,
+        orderBy: { updatedAt: "desc" },
+      }),
+      db.topicQueueItem.findMany({
+        where: { workspaceId, projectId: null },
+        orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+      }),
+      db.artefactVersion.findMany({
+        where: {
+          approvedAt: { not: null },
+          artefact: { step: { project: { workspaceId, deletedAt: null } } },
+        },
+        orderBy: { approvedAt: "desc" },
+        take: 20,
+        include: { artefact: { include: { step: { include: { project: true } } } } },
+      }),
+    ]);
+    const activity: ActivityView[] = approved.map((v) => {
+      const step = v.artefact.step;
+      const locked = step.state === "locked";
+      const content = pitchesContentSchema.safeParse(v.content);
+      const picked = step.kind === "pitches" && content.success && v.choice !== null;
+      return {
+        id: v.id,
+        at: v.approvedAt!.toISOString(),
+        projectId: step.project.id,
+        projectTitle: step.project.title,
+        stepId: step.id,
+        step: step.kind,
+        kind: locked ? "locked" : "approved",
+        text: picked
+          ? `Pitch chosen: ${content.data.pitches[v.choice!]?.title ?? "untitled"}`
+          : `${LABEL[step.kind]} ${locked ? "locked" : "approved"}`,
+      };
+    });
+    res.set("Cache-Control", "no-store").json({
+      projects: projects.map(toProjectView),
+      queue: queue.map(topicView),
+      activity,
+    });
+  });
+
+  // ─── Projects ────────────────────────────────────────────────────────────
+
+  router.get("/workspaces/:workspaceId/projects", async (req, res) => {
+    const workspaceId = workspaceOf(req);
+    const rows = await db.project.findMany({
+      where: { workspaceId, deletedAt: null },
+      include: projectInclude,
+      orderBy: { updatedAt: "desc" },
+    });
+    res.set("Cache-Control", "no-store").json({ projects: rows.map(toProjectView) });
+  });
+
+  router.post("/workspaces/:workspaceId/projects", async (req, res) => {
+    const workspaceId = workspaceOf(req);
+    const body = createProjectBodySchema.parse(req.body);
+    const brief = { topic: body.topic, hook: body.pitch?.hook ?? body.hook, format: body.format };
+    const title = (body.pitch?.title ?? body.topic).slice(0, 120);
+    const id = await db.$transaction(async (tx) => {
+      if (body.topicItemId) {
+        const item = await tx.topicQueueItem.findFirst({
+          where: { id: body.topicItemId, workspaceId },
+        });
+        if (!item) throw HttpError.notFound("That topic isn't in the queue any more.");
+        if (item.projectId) throw HttpError.conflict("That topic already has a project.");
+      }
+      const taken = new Set(
+        (
+          await tx.project.findMany({
+            where: { workspaceId, slug: { startsWith: slugify(title) } },
+            select: { slug: true },
+          })
+        ).map((p) => p.slug),
+      );
+      let slug = slugify(title);
+      for (let n = 2; taken.has(slug); n++) slug = `${slugify(title)}-${n}`;
+      const states = initialStates();
+      if (body.pitch) {
+        states.pitches = "approved";
+        states.research = "ready";
+      }
+      const created = await tx.project.create({
+        data: {
+          workspaceId,
+          title,
+          slug,
+          brief,
+          steps: { create: STEP_KINDS.map((kind) => ({ kind, state: states[kind] })) },
+        },
+        include: { steps: true },
+      });
+      if (body.pitch) {
+        // Started from a pitch already chosen on Home: step 0 is that pitch, approved.
+        const step = created.steps.find((s) => s.kind === "pitches")!;
+        const artefact = await tx.artefact.create({ data: { stepId: step.id, kind: "pitches" } });
+        const version = await tx.artefactVersion.create({
+          data: {
+            artefactId: artefact.id,
+            n: 1,
+            content: { pitches: [body.pitch] },
+            createdBy: "user",
+            choice: 0,
+            approvedAt: new Date(),
+            note: "Chosen on Home",
+          },
+        });
+        await tx.artefact.update({
+          where: { id: artefact.id },
+          data: { currentVersionId: version.id },
+        });
+      }
+      if (body.topicItemId)
+        await tx.topicQueueItem.update({
+          where: { id: body.topicItemId },
+          data: { projectId: created.id },
+        });
+      return created.id;
+    });
+    void publish(workspaceId, { type: "project", projectId: id });
+    if (body.topicItemId) void publish(workspaceId, { type: "queue" });
+    res.status(201).json(await reply(workspaceId, id));
+  });
+
+  router.get("/workspaces/:workspaceId/projects/:projectId", async (req, res) => {
+    const workspaceId = workspaceOf(req);
+    res
+      .set("Cache-Control", "no-store")
+      .json(toProjectView(await project(workspaceId, req.params.projectId)));
+  });
+
+  router.patch("/workspaces/:workspaceId/projects/:projectId", async (req, res) => {
+    const workspaceId = workspaceOf(req);
+    const row = await project(workspaceId, req.params.projectId);
+    const body = updateProjectBodySchema.parse(req.body);
+    await db.project.update({ where: { id: row.id }, data: body });
+    void publish(workspaceId, { type: "project", projectId: row.id });
+    res.json(await reply(workspaceId, row.id));
+  });
+
+  router.delete("/workspaces/:workspaceId/projects/:projectId", async (req, res) => {
+    const workspaceId = workspaceOf(req);
+    const row = await project(workspaceId, req.params.projectId);
+    if (row.steps.some((s) => s.state === "queued" || s.state === "running"))
+      throw HttpError.conflict("A step is still running. Cancel it first.");
+    // The topic goes back to the queue; the project is kept for 30 days (soft delete).
+    await db.$transaction([
+      db.topicQueueItem.updateMany({ where: { projectId: row.id }, data: { projectId: null } }),
+      db.project.update({ where: { id: row.id }, data: { deletedAt: new Date() } }),
+    ]);
+    void publish(workspaceId, { type: "project", projectId: row.id });
+    void publish(workspaceId, { type: "queue" });
+    res.status(204).end();
+  });
+
+  // ─── Steps ───────────────────────────────────────────────────────────────
+
+  const stepPath = "/workspaces/:workspaceId/projects/:projectId/steps/:kind";
+
+  async function startRun(
+    req: Request,
+    workspaceId: string,
+    row: ProjectRow,
+    kind: StepKind,
+    action: "run" | "requestChanges",
+    body: { version: number; note?: string | undefined; count?: number | undefined },
+  ) {
+    if (!RUNNABLE_STEPS.includes(kind))
+      throw HttpError.conflict(`${LABEL[kind]} isn't available yet. It arrives in a later update.`);
+    const idempotencyKey = req.get("idempotency-key")?.slice(0, 200);
+    if (idempotencyKey) {
+      const existing = await db.job.findUnique({ where: { idempotencyKey } });
+      if (existing) return existing.id;
+    }
+    const stage = STEP_STAGE[kind]!;
+    const chain = await db.stageModelSetting.findMany({
+      where: { workspaceId, stage },
+      select: { providerCredential: { select: { provider: true } } },
+    });
+    if (!chain.length)
+      throw HttpError.conflict(`Choose a model for ${LABEL[kind]} on AI providers first.`);
+    const cli = chain.some((c) => CLI_PROVIDERS.some((p) => p === c.providerCredential.provider));
+    if (cli) requireHost(req);
+    const step = row.steps.find((s) => s.kind === kind)!;
+    const jobId = randomUUID();
+    await db.$transaction(async (tx) => {
+      await act(tx, row, kind, action, body.version);
+      await tx.job.create({
+        data: {
+          id: jobId,
+          stepId: step.id,
+          queue: "llm",
+          kind: "step_run",
+          requestId: req.requestId,
+          ...(idempotencyKey ? { idempotencyKey } : {}),
+        },
+      });
+    });
+    try {
+      await deps.enqueue({
+        kind: "step_run",
+        jobId,
+        workspaceId,
+        projectId: row.id,
+        stepId: step.id,
+        step: kind,
+        ...(body.note ? { note: body.note } : {}),
+        ...(body.count ? { count: body.count } : {}),
+        ...(cli ? { allowCli: true as const } : {}),
+      });
+    } catch {
+      const error = { code: "queue", message: "The job queue isn't reachable." };
+      await db.$transaction([
+        db.job.update({
+          where: { id: jobId },
+          data: { state: "failed", finishedAt: new Date(), error },
+        }),
+        db.step.update({
+          where: { id: step.id },
+          data: { state: "failed", version: { increment: 1 } },
+        }),
+      ]);
+      void publish(workspaceId, { type: "step", projectId: row.id, step: kind, state: "failed" });
+      throw HttpError.unavailable(
+        "The job queue isn't reachable, so the step can't start. Check that Redis is running.",
+      );
+    }
+    void publish(workspaceId, {
+      type: "job",
+      projectId: row.id,
+      jobId,
+      step: kind,
+      state: "queued",
+    });
+    return jobId;
+  }
+
+  router.post(`${stepPath}/run`, async (req, res) => {
+    const workspaceId = workspaceOf(req);
+    const row = await project(workspaceId, req.params.projectId);
+    const kind = stepKind(req.params.kind);
+    const jobId = await startRun(
+      req,
+      workspaceId,
+      row,
+      kind,
+      "run",
+      runStepBodySchema.parse(req.body),
+    );
+    res.status(202).json({ jobId, project: await reply(workspaceId, row.id) });
+  });
+
+  router.post(`${stepPath}/request-changes`, async (req, res) => {
+    const workspaceId = workspaceOf(req);
+    const row = await project(workspaceId, req.params.projectId);
+    const kind = stepKind(req.params.kind);
+    const body = requestChangesBodySchema.parse(req.body);
+    const jobId = await startRun(req, workspaceId, row, kind, "requestChanges", body);
+    res.status(202).json({ jobId, project: await reply(workspaceId, row.id) });
+  });
+
+  router.post(`${stepPath}/approve`, async (req, res) => {
+    const workspaceId = workspaceOf(req);
+    const row = await project(workspaceId, req.params.projectId);
+    const kind = stepKind(req.params.kind);
+    const body = approveStepBodySchema.parse(req.body);
+    const step = row.steps.find((s) => s.kind === kind)!;
+    const current = step.artefacts[0]?.currentVersion;
+    const pick = STEPS.find((s) => s.kind === kind)!.checkpoint === "pick";
+    let title: string | undefined;
+    if (pick && current) {
+      const options = pitchesContentSchema.safeParse(current.content);
+      const count = options.success ? options.data.pitches.length : 0;
+      if (body.choice === undefined || body.choice >= count)
+        throw HttpError.validation([{ path: "choice", message: "Pick one of the options." }]);
+      if (kind === "pitches" && options.success) title = options.data.pitches[body.choice]?.title;
+    }
+    await db.$transaction(async (tx) => {
+      await act(tx, row, kind, "approve", body.version);
+      if (current)
+        await tx.artefactVersion.update({
+          where: { id: current.id },
+          data: { approvedAt: new Date(), choice: pick ? (body.choice ?? null) : null },
+        });
+      // Picking a pitch names the video.
+      if (title)
+        await tx.project.update({ where: { id: row.id }, data: { title: title.slice(0, 120) } });
+    });
+    void publish(workspaceId, { type: "step", projectId: row.id, step: kind, state: "approved" });
+    res.json(await reply(workspaceId, row.id));
+  });
+
+  for (const [path, action] of [
+    ["reopen", "reopen"],
+    ["unlock", "unlock"],
+  ] as const) {
+    router.post(`${stepPath}/${path}`, async (req, res) => {
+      const workspaceId = workspaceOf(req);
+      const row = await project(workspaceId, req.params.projectId);
+      const kind = stepKind(req.params.kind);
+      const body = stepActionBodySchema.parse(req.body);
+      const current = row.steps.find((s) => s.kind === kind)!.artefacts[0]?.currentVersion;
+      await db.$transaction(async (tx) => {
+        await act(tx, row, kind, action, body.version);
+        if (action === "reopen" && current)
+          await tx.artefactVersion.update({
+            where: { id: current.id },
+            data: { approvedAt: null, choice: null },
+          });
+      });
+      void publish(workspaceId, { type: "step", projectId: row.id, step: kind });
+      res.json(await reply(workspaceId, row.id));
+    });
+  }
+
+  router.post(`${stepPath}/cancel`, async (req, res) => {
+    const workspaceId = workspaceOf(req);
+    const row = await project(workspaceId, req.params.projectId);
+    const kind = stepKind(req.params.kind);
+    const body = stepActionBodySchema.parse(req.body);
+    const step = row.steps.find((s) => s.kind === kind)!;
+    await db.$transaction(async (tx) => {
+      await act(tx, row, kind, "cancel", body.version);
+      // The worker checks this before it saves, and drops the result.
+      await tx.job.updateMany({
+        where: { stepId: step.id, state: { in: ["queued", "running"] } },
+        data: { state: "cancelled", finishedAt: new Date() },
+      });
+    });
+    void publish(workspaceId, { type: "step", projectId: row.id, step: kind, state: "cancelled" });
+    res.json(await reply(workspaceId, row.id));
+  });
+
+  // ─── Versions (F07) ──────────────────────────────────────────────────────
+
+  router.get(`${stepPath}/versions`, async (req, res) => {
+    const workspaceId = workspaceOf(req);
+    const row = await project(workspaceId, req.params.projectId);
+    const step = row.steps.find((s) => s.kind === stepKind(req.params.kind))!;
+    const versions = await db.artefactVersion.findMany({
+      where: { artefact: { stepId: step.id } },
+      orderBy: { n: "desc" },
+    });
+    res.set("Cache-Control", "no-store").json({ versions: versions.map(toVersionView) });
+  });
+
+  async function saveVersion(
+    workspaceId: string,
+    row: ProjectRow,
+    kind: StepKind,
+    expected: number,
+    content: unknown,
+    note: string | null,
+    parentId: string | null,
+  ) {
+    const schema = (STEP_CONTENT as Partial<Record<StepKind, z.ZodType>>)[kind];
+    if (!schema) throw HttpError.conflict(`${LABEL[kind]} can't be edited yet.`);
+    const parsed = schema.safeParse(content);
+    if (!parsed.success)
+      throw HttpError.validation(
+        parsed.error.issues.map((i) => ({
+          path: `content.${i.path.join(".")}`,
+          message: i.message,
+        })),
+        "That content doesn't fit this step.",
+      );
+    const step = row.steps.find((s) => s.kind === kind)!;
+    await db.$transaction(async (tx) => {
+      await act(tx, row, kind, "edit", expected);
+      const artefact =
+        step.artefacts[0] ??
+        (await tx.artefact.create({ data: { stepId: step.id, kind: ARTEFACT_OF[kind]! } }));
+      const last = await tx.artefactVersion.aggregate({
+        where: { artefactId: artefact.id },
+        _max: { n: true },
+      });
+      const version = await tx.artefactVersion.create({
+        data: {
+          artefactId: artefact.id,
+          n: (last._max.n ?? 0) + 1,
+          parentVersionId: parentId ?? artefact.currentVersionId,
+          content: parsed.data as Prisma.InputJsonValue,
+          createdBy: "user",
+          note,
+        },
+      });
+      await tx.artefact.update({
+        where: { id: artefact.id },
+        data: { currentVersionId: version.id },
+      });
+    });
+    void publish(workspaceId, {
+      type: "step",
+      projectId: row.id,
+      step: kind,
+      state: "awaiting_review",
+    });
+  }
+
+  router.post(`${stepPath}/versions`, async (req, res) => {
+    const workspaceId = workspaceOf(req);
+    const row = await project(workspaceId, req.params.projectId);
+    const kind = stepKind(req.params.kind);
+    const body = saveVersionBodySchema.parse(req.body);
+    await saveVersion(
+      workspaceId,
+      row,
+      kind,
+      body.version,
+      body.content,
+      body.note ?? "Edited by hand",
+      null,
+    );
+    res.status(201).json(await reply(workspaceId, row.id));
+  });
+
+  router.post(`${stepPath}/versions/:n/restore`, async (req, res) => {
+    const workspaceId = workspaceOf(req);
+    const row = await project(workspaceId, req.params.projectId);
+    const kind = stepKind(req.params.kind);
+    const body = stepActionBodySchema.parse(req.body);
+    const n = z.coerce.number().int().min(1).safeParse(req.params.n);
+    const step = row.steps.find((s) => s.kind === kind)!;
+    const old =
+      n.success && step.artefacts[0]
+        ? await db.artefactVersion.findUnique({
+            where: { artefactId_n: { artefactId: step.artefacts[0].id, n: n.data } },
+          })
+        : null;
+    if (!old) throw HttpError.notFound("No version with that number.");
+    await saveVersion(
+      workspaceId,
+      row,
+      kind,
+      body.version,
+      old.content,
+      `Restored version ${old.n}`,
+      old.id,
+    );
+    res.status(201).json(await reply(workspaceId, row.id));
+  });
+
+  // ─── Topic queue ─────────────────────────────────────────────────────────
+
+  async function queueOf(workspaceId: string) {
+    return db.topicQueueItem.findMany({
+      where: { workspaceId, projectId: null },
+      orderBy: [{ position: "asc" }, { createdAt: "asc" }],
+    });
+  }
+
+  async function renumber(workspaceId: string, ids: string[]) {
+    await db.$transaction(
+      ids.map((id, i) =>
+        db.topicQueueItem.updateMany({
+          where: { id, workspaceId },
+          data: { position: position(i) },
+        }),
+      ),
+    );
+  }
+
+  router.get("/workspaces/:workspaceId/topic-queue", async (req, res) => {
+    const workspaceId = workspaceOf(req);
+    res
+      .set("Cache-Control", "no-store")
+      .json({ queue: (await queueOf(workspaceId)).map(topicView) });
+  });
+
+  router.post("/workspaces/:workspaceId/topic-queue", async (req, res) => {
+    const workspaceId = workspaceOf(req);
+    const body = saveTopicBodySchema
+      .extend({ index: z.number().int().min(0).optional() })
+      .parse(req.body);
+    const queue = await queueOf(workspaceId);
+    const created = await db.topicQueueItem.create({
+      data: {
+        workspaceId,
+        title: body.title,
+        pitch: { hook: body.hook },
+        position: position(queue.length),
+      },
+    });
+    if (body.index !== undefined && body.index < queue.length) {
+      const ids = queue.map((q) => q.id);
+      ids.splice(body.index, 0, created.id);
+      await renumber(workspaceId, ids);
+    }
+    void publish(workspaceId, { type: "queue" });
+    res.status(201).json({ queue: (await queueOf(workspaceId)).map(topicView), id: created.id });
+  });
+
+  router.patch("/workspaces/:workspaceId/topic-queue/:itemId", async (req, res) => {
+    const workspaceId = workspaceOf(req);
+    const body = saveTopicBodySchema.parse(req.body);
+    const id = uuid.safeParse(req.params.itemId);
+    const updated = id.success
+      ? await db.topicQueueItem.updateMany({
+          where: { id: id.data, workspaceId, projectId: null },
+          data: { title: body.title, pitch: { hook: body.hook } },
+        })
+      : { count: 0 };
+    if (!updated.count) throw HttpError.notFound("This topic was removed. Reload the queue.");
+    void publish(workspaceId, { type: "queue" });
+    res.json({ queue: (await queueOf(workspaceId)).map(topicView) });
+  });
+
+  router.delete("/workspaces/:workspaceId/topic-queue/:itemId", async (req, res) => {
+    const workspaceId = workspaceOf(req);
+    const id = uuid.safeParse(req.params.itemId);
+    if (id.success)
+      await db.topicQueueItem.deleteMany({ where: { id: id.data, workspaceId, projectId: null } });
+    void publish(workspaceId, { type: "queue" });
+    res.json({ queue: (await queueOf(workspaceId)).map(topicView) });
+  });
+
+  router.put("/workspaces/:workspaceId/topic-queue/order", async (req, res) => {
+    const workspaceId = workspaceOf(req);
+    const { ids } = orderTopicsBodySchema.parse(req.body);
+    const queue = await queueOf(workspaceId);
+    const same =
+      ids.length === queue.length &&
+      queue.every((q) => ids.includes(q.id)) &&
+      new Set(ids).size === ids.length;
+    if (!same) throw HttpError.conflict("The queue changed. Reload it and try again.");
+    await renumber(workspaceId, ids);
+    void publish(workspaceId, { type: "queue" });
+    res.json({ queue: (await queueOf(workspaceId)).map(topicView) });
+  });
+
+  // ─── Jobs (F23) ──────────────────────────────────────────────────────────
+
+  router.get("/jobs", async (req, res) => {
+    const query = z
+      .object({
+        state: z.enum(["queued", "running", "succeeded", "failed", "cancelled"]).optional(),
+        limit: z.coerce.number().int().min(1).max(200).default(50),
+      })
+      .parse(req.query);
+    const rows = await db.job.findMany({
+      where: query.state ? { state: query.state } : {},
+      orderBy: { createdAt: "desc" },
+      take: query.limit,
+      include: { step: { include: { project: { select: { id: true, title: true } } } } },
+    });
+    const jobs: JobListItem[] = rows.map((j) => {
+      const error = jobErrorSchema.safeParse(j.error);
+      return {
+        id: j.id,
+        queue: j.queue,
+        kind: j.kind,
+        state: j.state,
+        progress: j.progress,
+        error: error.success ? error.data : null,
+        createdAt: j.createdAt.toISOString(),
+        startedAt: j.startedAt?.toISOString() ?? null,
+        finishedAt: j.finishedAt?.toISOString() ?? null,
+        project: j.step ? { id: j.step.project.id, title: j.step.project.title } : null,
+        step: j.step?.kind ?? null,
+      };
+    });
+    res.set("Cache-Control", "no-store").json({ jobs });
+  });
+
+  // ─── Live events over SSE (F23) ──────────────────────────────────────────
+
+  router.get("/workspaces/:workspaceId/events", (req, res) => {
+    const workspaceId = workspaceOf(req);
+    res.set({
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-store",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    });
+    res.flushHeaders();
+    res.write("retry: 3000\n\n");
+    const unsubscribe = events.subscribe(
+      workspaceId,
+      req.get("last-event-id") ?? undefined,
+      (id, event) => {
+        res.write(`id: ${id}\ndata: ${JSON.stringify(event)}\n\n`);
+      },
+    );
+    const beat = setInterval(() => res.write(": keep-alive\n\n"), deps.heartbeatMs ?? 20_000);
+    req.on("close", () => {
+      clearInterval(beat);
+      unsubscribe();
+    });
+  });
+
+  return router;
+}

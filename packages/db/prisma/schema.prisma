@@ -331,6 +331,8 @@ model Project {
   slug          String
   mode          ProjectMode   @default(guided)
   status        ProjectStatus @default(active)
+  /// What the creator asked for: topic, optional first line and format (M3a).
+  brief         Json          @default("{}")
   /// Brand kit as it was when the project started, so later edits don't change it.
   brandSnapshot Json?
   createdAt     DateTime      @default(now())
@@ -388,6 +390,8 @@ model ArtefactVersion {
   modelUsed       String?
   promptVersion   String?
   note            String?
+  /// For pick-one steps (pitches, hooks): the option picked when this version was approved.
+  choice          Int?
   approvedAt      DateTime?
   createdAt       DateTime      @default(now())
 

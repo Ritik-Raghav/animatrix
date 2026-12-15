@@ -185,7 +185,13 @@ export function StudioDialog({
           )}
           {project && (
             <Button asChild variant="primary" className="h-11">
-              <Link to="/projects">All projects</Link>
+              {data.isSample ? (
+                <Link to="/projects">All projects</Link>
+              ) : (
+                <Link to="/projects/$projectId" params={{ projectId: project.id }}>
+                  Open project
+                </Link>
+              )}
             </Button>
           )}
           {checkpoint && (

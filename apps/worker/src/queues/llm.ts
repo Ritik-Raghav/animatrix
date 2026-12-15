@@ -20,13 +20,14 @@ import {
   pitchProblems,
   pitchSetSchema,
   type JobError,
-  type LlmJobData,
   type LlmProviderId,
+  type SamplePitchBody,
   type SamplePitchResult,
 } from "@animatrix/shared";
 import { UnrecoverableError, type Job } from "bullmq";
 import type { Logger } from "pino";
 import { checkInstalledModel, pullModel } from "./local";
+import { runStep, type StepRunDeps } from "./steps";
 
 export interface LlmProcessorDeps extends CredentialDeps {
   db: Database;
@@ -35,7 +36,7 @@ export interface LlmProcessorDeps extends CredentialDeps {
   tickMs?: number;
 }
 
-class JobFailure extends Error {
+export class JobFailure extends Error {
   constructor(readonly error: JobError) {
     super(error.message);
   }
@@ -44,9 +45,19 @@ class JobFailure extends Error {
 /** Local models get a tighter output budget; cloud adapters use their own default. */
 const LOCAL_MAX_OUTPUT = 3_000;
 
-async function samplePitch(
+/** Runs the Pitches stage's fallback chain once. Shared by the sample pitch and step 0. */
+export async function generatePitches(
   deps: LlmProcessorDeps,
-  data: Extract<LlmJobData, { kind: "sample_pitch" }>,
+  data: {
+    workspaceId: string;
+    allowCli?: true | undefined;
+    input: {
+      topic: string;
+      format: "explainer" | "short";
+      count?: number | undefined;
+      template?: SamplePitchBody["template"];
+    };
+  },
   signal: AbortSignal,
 ): Promise<SamplePitchResult> {
   const settings = await deps.db.stageModelSetting.findMany({
@@ -143,13 +154,15 @@ export function describeFailure(err: unknown): JobError {
 
 /** Jobs on the `llm` queue (ARCHITECTURE.md section 7.4). */
 export const createLlmProcessor =
-  (deps: LlmProcessorDeps) =>
+  (deps: StepRunDeps) =>
   async (
     job: Job<unknown>,
     _token?: string,
     signal?: AbortSignal,
   ): Promise<SamplePitchResult | null> => {
     const data = llmJobDataSchema.parse(job.data);
+    if (data.kind === "step_run")
+      return runStep(deps, data, signal ?? new AbortController().signal);
     if (data.kind === "pull_model" || data.kind === "check_model") {
       try {
         await (data.kind === "pull_model"
@@ -166,7 +179,7 @@ export const createLlmProcessor =
       data: { state: "running", startedAt: new Date(), attempts: { increment: 1 } },
     });
     try {
-      const result = await samplePitch(deps, data, signal ?? new AbortController().signal);
+      const result = await generatePitches(deps, data, signal ?? new AbortController().signal);
       await db.$transaction([
         db.usageRecord.create({
           data: {

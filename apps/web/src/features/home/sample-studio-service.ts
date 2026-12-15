@@ -3,6 +3,7 @@ import { storage } from "@/lib/storage";
 import type { ActivityEvent } from "./types";
 import type { StudioService } from "./studio-service";
 import type { StudioOverview } from "./types";
+import { SCENE_TEMPLATES } from "./templates";
 
 /**
  * SAMPLE DATA. These are real videos and topics as of 4 December 2026, taken from
@@ -180,30 +181,7 @@ export const SAMPLE_OVERVIEW: StudioOverview = {
       kind: "rendered",
     },
   ],
-  templates: [
-    {
-      id: "zoom",
-      name: "Powers-of-ten zoom",
-      description: "Dive through scales, each level drawn inside its parent",
-    },
-    {
-      id: "counter",
-      name: "Live counter",
-      description: "A number that counts on the word that names it",
-    },
-    { id: "globe", name: "Globe dive", description: "Spin to a place and push in" },
-    {
-      id: "walk",
-      name: "Character walk",
-      description: "The shared human rig, with weight and follow-through",
-    },
-    {
-      id: "compare",
-      name: "Side by side",
-      description: "Two quantities grow until the difference lands",
-    },
-    { id: "diagram", name: "Diagram build", description: "Parts appear one cue at a time" },
-  ],
+  templates: SCENE_TEMPLATES,
 };
 
 const key = "animatrix:sample-studio:v1";
@@ -233,6 +211,11 @@ function readEdits(): Edits {
   } catch {
     return fallback;
   }
+}
+
+/** The queue as this browser last saved it (or the starting list), for the one-time import. */
+export function browserQueue() {
+  return storedTopics(readEdits());
 }
 
 function storedTopics({ topics, order }: Edits) {

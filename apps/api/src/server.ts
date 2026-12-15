@@ -7,6 +7,7 @@ import { createApp } from "./app";
 import { loadConfig } from "./config";
 import { createLogger } from "@animatrix/shared/logger";
 import { ensureLocalWorkspace } from "./modules/ai/workspace";
+import { redisEventBus } from "./modules/projects/events";
 import { databaseProbe, redisProbe, workerHeartbeats } from "./modules/system/checks";
 import { APP_VERSION } from "./version";
 
@@ -45,6 +46,16 @@ if (env.ANIMATRIX_MODE === "full") {
   );
 }
 
+const enqueueLlm = async (data: LlmJobData) => {
+  // One attempt: the fallback chain inside the job does the retrying (F04-T07).
+  await llmQueue.add(data.kind, data, {
+    jobId: data.jobId,
+    attempts: 1,
+    removeOnComplete: { age: 24 * 3600 },
+    removeOnFail: { age: 7 * 24 * 3600 },
+  });
+};
+
 const app = createApp({
   logger,
   version: APP_VERSION,
@@ -59,16 +70,9 @@ const app = createApp({
     db,
     keyring,
     localUrls: { ollama: env.OLLAMA_URL, lmstudio: env.LMSTUDIO_URL },
-    enqueue: async (data) => {
-      // One attempt: the fallback chain inside the job does the retrying (F04-T07).
-      await llmQueue.add(data.kind, data, {
-        jobId: data.jobId,
-        attempts: 1,
-        removeOnComplete: { age: 24 * 3600 },
-        removeOnFail: { age: 7 * 24 * 3600 },
-      });
-    },
+    enqueue: enqueueLlm,
   },
+  projects: { db, enqueue: enqueueLlm, events: redisEventBus(redis) },
   voice: {
     db,
     keyring,

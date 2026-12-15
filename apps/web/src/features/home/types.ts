@@ -2,7 +2,7 @@ import type { StepKind } from "@animatrix/shared";
 
 /** Which illustration a frame shows. Real artwork comes from renders once projects are connected. */
 export type ArtworkId =
-  "tunnel" | "middle" | "light" | "present" | "sun" | "moon" | "cold" | "atoms";
+  "tunnel" | "middle" | "light" | "present" | "sun" | "moon" | "cold" | "atoms" | "draft";
 
 export type ProjectStatus = "in_progress" | "waiting" | "ready" | "published";
 
@@ -28,6 +28,8 @@ export interface Checkpoint {
   /** What the user needs to do, as an instruction. */
   action: string;
   since: string;
+  /** The step's version, sent back with the decision (projects API only). */
+  version?: number;
   review:
     | { kind: "choices"; options: { title: string; artwork: ArtworkId }[] }
     | { kind: "scripts"; lines: string[] }

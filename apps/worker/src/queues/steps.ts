@@ -1,0 +1,180 @@
+import type { Database } from "@animatrix/db";
+import { projectBriefSchema, type LlmJobData } from "@animatrix/shared";
+import { UnrecoverableError } from "bullmq";
+import type { Publish } from "../events";
+import { describeFailure, generatePitches, type LlmProcessorDeps } from "./llm";
+
+type StepData = Extract<LlmJobData, { kind: "step_run" }>;
+
+export interface StepRunDeps extends LlmProcessorDeps {
+  publish?: Publish;
+}
+
+/** How many pitches step 0 writes unless the creator asks for another number (F08). */
+const DEFAULT_PITCHES = 5;
+
+class Cancelled extends Error {}
+
+/** The topic as the model sees it: the brief, the creator's note, and videos to avoid. */
+function topicFor(
+  brief: { topic: string; hook: string },
+  note: string | undefined,
+  earlier: string[],
+) {
+  return [
+    brief.topic,
+    brief.hook && `A possible first line: ${brief.hook}`,
+    note && `The creator's note on the last set of pitches: ${note}`,
+    earlier.length && `Don't repeat these earlier videos: ${earlier.join("; ")}`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}
+
+/**
+ * Runs one pipeline step (ARCHITECTURE.md section 6.3). It claims the job, writes a new
+ * artefact version, the usage record and the step's next state in one transaction, and
+ * drops the result if the creator cancelled in the meantime.
+ */
+export async function runStep(deps: StepRunDeps, data: StepData, signal: AbortSignal) {
+  const { db } = deps;
+  const publish = (state: string) =>
+    deps.publish?.(data.workspaceId, {
+      type: "step",
+      projectId: data.projectId,
+      jobId: data.jobId,
+      step: data.step,
+      state,
+    });
+  const claimed = await db.job.updateMany({
+    where: { id: data.jobId, state: "queued" },
+    data: { state: "running", startedAt: new Date(), attempts: { increment: 1 } },
+  });
+  if (!claimed.count) return null;
+  await db.step.updateMany({
+    where: { id: data.stepId, state: "queued" },
+    data: { state: "running", version: { increment: 1 } },
+  });
+  await publish("running");
+
+  try {
+    if (data.step !== "pitches") throw new Error(`The ${data.step} step has no runner yet.`);
+    const project = await db.project.findUniqueOrThrow({
+      where: { id: data.projectId },
+      select: { brief: true, title: true },
+    });
+    const brief = projectBriefSchema.parse(project.brief);
+    const earlier = (
+      await db.project.findMany({
+        where: { workspaceId: data.workspaceId, deletedAt: null, id: { not: data.projectId } },
+        select: { title: true },
+        orderBy: { updatedAt: "desc" },
+        take: 30,
+      })
+    ).map((p) => p.title);
+    const result = await generatePitches(
+      deps,
+      {
+        workspaceId: data.workspaceId,
+        allowCli: data.allowCli,
+        input: {
+          topic: topicFor(brief, data.note, earlier),
+          format: brief.format,
+          count: data.count ?? DEFAULT_PITCHES,
+        },
+      },
+      signal,
+    );
+    await saveDraft(db, data, result);
+    await publish("awaiting_review");
+    return result;
+  } catch (err) {
+    if (err instanceof Cancelled) return null;
+    const error = describeFailure(err);
+    if (error.code === "internal") deps.logger.error({ err, jobId: data.jobId }, "step crashed");
+    await db.$transaction([
+      db.job.updateMany({
+        where: { id: data.jobId, state: "running" },
+        data: { state: "failed", finishedAt: new Date(), error },
+      }),
+      db.step.updateMany({
+        where: { id: data.stepId, state: "running" },
+        data: { state: "failed", version: { increment: 1 } },
+      }),
+    ]);
+    await publish("failed");
+    throw new UnrecoverableError(error.message);
+  }
+}
+
+async function saveDraft(
+  db: Database,
+  data: StepData,
+  result: Awaited<ReturnType<typeof generatePitches>>,
+) {
+  await db.$transaction(async (tx) => {
+    const step = await tx.step.findUnique({
+      where: { id: data.stepId },
+      include: { artefacts: true },
+    });
+    const job = await tx.job.findUnique({ where: { id: data.jobId }, select: { state: true } });
+    // Cancelled while the model was writing: keep nothing.
+    if (step?.state !== "running" || job?.state !== "running") throw new Cancelled();
+    const artefact =
+      step.artefacts[0] ??
+      (await tx.artefact.create({ data: { stepId: step.id, kind: "pitches" } }));
+    const last = await tx.artefactVersion.aggregate({
+      where: { artefactId: artefact.id },
+      _max: { n: true },
+    });
+    const version = await tx.artefactVersion.create({
+      data: {
+        artefactId: artefact.id,
+        n: (last._max.n ?? 0) + 1,
+        parentVersionId: artefact.currentVersionId,
+        content: { pitches: result.pitches },
+        createdBy: "ai",
+        modelUsed: result.model,
+        promptVersion: result.promptVersion,
+        note: data.note ?? null,
+      },
+    });
+    await tx.artefact.update({
+      where: { id: artefact.id },
+      data: { currentVersionId: version.id },
+    });
+    await tx.usageRecord.create({
+      data: {
+        jobId: data.jobId,
+        provider: result.provider,
+        model: result.model,
+        inputTokens: result.usage.inputTokens,
+        outputTokens: result.usage.outputTokens,
+        costMicros: BigInt(result.costMicros),
+      },
+    });
+    await tx.job.update({
+      where: { id: data.jobId },
+      data: {
+        state: "succeeded",
+        progress: 100,
+        finishedAt: new Date(),
+        result: {
+          versionId: version.id,
+          n: version.n,
+          provider: result.provider,
+          model: result.model,
+          costMicros: result.costMicros,
+          durationMs: result.durationMs,
+          warnings: result.warnings,
+          attempts: result.attempts,
+        },
+      },
+    });
+    await tx.step.update({
+      where: { id: step.id },
+      data: { state: "awaiting_review", version: { increment: 1 }, staleReason: null },
+    });
+    await tx.project.update({ where: { id: data.projectId }, data: { updatedAt: new Date() } });
+  });
+}

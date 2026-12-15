@@ -237,6 +237,18 @@ function Rough({ children }: { children: ReactNode }) {
   );
 }
 
+/** A storyboard frame nobody has drawn yet: thirds, a horizon and a mark where the idea goes. */
+function DraftRough() {
+  return (
+    <Rough>
+      <path d="M107 24v132M213 24v132M24 66h272M24 120h272" strokeDasharray="2 6" />
+      <path d="M40 132c40-10 82-14 120-12s86 8 120 2" />
+      <circle cx="160" cy="80" r="18" />
+      <path d="M150 80h20M160 70v20" />
+    </Rough>
+  );
+}
+
 function SunRough() {
   return (
     <Rough>
@@ -406,6 +418,7 @@ const ART: Record<ArtworkId, () => ReactNode> = {
   moon: MoonRough,
   cold: ColdRough,
   atoms: AtomsRough,
+  draft: DraftRough,
 };
 
 const TEMPLATE_ART: Record<SceneTemplate["id"], () => ReactNode> = {

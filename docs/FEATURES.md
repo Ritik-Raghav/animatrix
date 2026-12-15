@@ -272,7 +272,9 @@ Every adapter converts its output to 48 kHz mono 16-bit WAV with ffmpeg, which t
 
 ## F06: Projects and the pipeline board (P0)
 
-**Current frontend:** The Projects list uses the same sample studio service as Home. Search titles, filter by status, step or updated month, and sort by date or title. Select a video to inspect its frame, pipeline position and pending decisions. Below 1280 px, the preview expands inside the list. Start a video opens the Home composer. Saving, approvals, board and timeline views remain planned.
+**Built (M3a).** Home, Projects and the Topic queue read the projects API instead of browser storage; the Topic queue a browser had saved is imported once, the first time Home loads with an empty queue. A pitch drafted on Home has **Start this video**, which creates a project with that pitch chosen (and takes its topic out of the queue). Each project opens on its own screen at `/projects/<id>`: the 13 steps down the side in three groups (a step picker on phones), and the open step's work beside them. The open step is kept in the address, so finishing it doesn't move the screen on. Projects can be archived or deleted; deleting returns the topic to the queue. Board and timeline views, duplicate, Autopilot and starting a project straight from a typed topic without a pitch remain planned.
+
+**Current frontend:** The Projects list searches titles, filters by status, step or updated month, and sorts by date or title. Select a video to inspect its frame, pipeline position and pending decisions, and **Open project**. Below 1280 px, the preview expands inside the list. Start a video opens the Home composer. Screen tests run these screens on the sample data (`animatrix:studio-source = sample`), so they never write to a developer's database.
 
 **Purpose:** one project = one video. The board shows every step, its status and what needs the user.
 
@@ -303,6 +305,8 @@ Every adapter converts its output to 48 kHz mono 16-bit WAV with ffmpeg, which t
 
 ## F07: Checkpoints, locks and versions (P0)
 
+**Built (M3a), for Pitches.** Every draft and every hand edit is a new version (`n`), with who wrote it, the model and the note. **Versions** lists them and restores one as a new version, so nothing is overwritten. **Change the pick** takes an approval back; later steps that used it go stale and keep their drafts. Two approvals of the same draft can't both win: the second gets a plain 409 message. Side-by-side diff, locks in use (script, voice) and comments remain planned.
+
 **Purpose:** the user stays in control. Every AI output is a draft until approved, and every approved artefact is versioned.
 
 **Variations**
@@ -327,6 +331,8 @@ Every adapter converts its output to 48 kHz mono 16-bit WAV with ffmpeg, which t
 ---
 
 ## F08: Topic pitches (step 0) (P0)
+
+**Built (M3a).** Inside a project, **Write pitches** (3 to 10, 5 by default) runs the Pitches stage's model chain as a `step_run` job. The prompt carries the brief, the creator's note when they asked for changes, and earlier video titles to avoid. The pitches form one choice; the selected one shows its journey, surprises and reveal. **Use this pitch** names the video after it and opens Research; **Request changes** sends a note and writes again; **Write again** keeps the old set as an earlier version. Combining pitches, "more like this" and the curiosity score remain planned.
 
 **Purpose:** generate strong video ideas.
 
@@ -693,6 +699,8 @@ Every adapter converts its output to 48 kHz mono 16-bit WAV with ffmpeg, which t
 ---
 
 ## F23: Job system and live progress (P0)
+
+**Built (M3a).** Live updates over SSE with replay after a reconnect, idempotent step starts, cancel (the worker drops a result that arrives after a cancel), and a Jobs page listing recent jobs with their project, step, state and duration, filtered by All, Running or Failed. Progress percentages, ETA, log tail and retry from the Jobs page remain planned.
 
 **Purpose:** long tasks (generation, voice, alignment, render) run in the background, reliably.
 

@@ -1,5 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { auditDesign, formatFindings } from "./design-audit";
+import { useSampleStudio } from "./sample-studio";
+
+test.beforeEach(({ page }) => useSampleStudio(page));
 
 const PAGES = [
   "/",

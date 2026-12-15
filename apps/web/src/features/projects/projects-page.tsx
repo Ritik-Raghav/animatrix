@@ -96,7 +96,16 @@ function Filters({ model }: { model: ReturnType<typeof useProjects> }) {
   );
 }
 
-function Preview({ project, checkpoints }: { project: ProjectSummary; checkpoints: Checkpoint[] }) {
+function Preview({
+  project,
+  checkpoints,
+  live,
+}: {
+  project: ProjectSummary;
+  checkpoints: Checkpoint[];
+  /** True for projects from the projects API, which open on their own screen. */
+  live: boolean;
+}) {
   const step = STEPS.find((s) => s.kind === project.step);
   return (
     <section aria-label="Project preview" className="grid gap-4">
@@ -112,6 +121,13 @@ function Preview({ project, checkpoints }: { project: ProjectSummary; checkpoint
         <ProgressStrip step={project.step} tone={STATUS[project.status].strip} />
         <p className="text-14 text-text-2">{project.statusText}</p>
       </div>
+      {live && (
+        <Button asChild variant="primary" className="w-fit pointer-coarse:h-11">
+          <Link to="/projects/$projectId" params={{ projectId: project.id }}>
+            Open project
+          </Link>
+        </Button>
+      )}
       {checkpoints.length > 0 && (
         <div className="border-t border-rule pt-4">
           <h3 className="type-label">Pending decisions</h3>
@@ -141,7 +157,9 @@ export function ProjectsPage() {
   const split = useSyncExternalStore(subscribe, () => wide.matches);
   const model = useProjects();
   const { overview, projects, visible, selected, selectedId, select, checkpoints, reset } = model;
-  const preview = selected && <Preview project={selected} checkpoints={checkpoints} />;
+  const preview = selected && (
+    <Preview live={!overview.data?.isSample} project={selected} checkpoints={checkpoints} />
+  );
   return (
     <Page>
       <PageHeader

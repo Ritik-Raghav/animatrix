@@ -214,7 +214,7 @@ erDiagram
 | 9   | `publish`     | titles, description, chapters, captions, thumbnails | `llm` + `render`         | pick                       |
 | 10  | `retention`   | mapped curve + lessons                              | `llm` + `media`          | none                       |
 
-### 6.2 Step state machine (`packages/pipeline/state.ts`)
+### 6.2 Step state machine (`packages/shared/src/step-machine.ts`)
 
 ```mermaid
 stateDiagram-v2
@@ -236,6 +236,9 @@ stateDiagram-v2
 - Transitions are **pure functions**, unit-tested exhaustively (`F06-T01`). The API applies them inside a transaction with a `version` check, so two approvals can't both win (`F07-T07`).
 - **Staleness, not deletion:** when the script is unlocked, downstream steps become `stale` and keep their outputs until re-run (`F07-T02`).
 - **Autopilot** walks `ready → queued` automatically until it reaches a checkpoint the user marked required.
+- **Built in M3a.** `next(step, action)` gives a step's own move and `plan(steps, kind, action)` the whole pipeline's: approval opens the next step, and changing an approved input marks later drafts `stale` (later steps without a draft go back to `blocked`). An input can't change while a later step is running on it. `RUNNABLE_STEPS` lists the steps whose runners exist (Pitches so far); the API refuses to run the others.
+- The API applies a plan inside one transaction, updating each step only where its `version` and state still match, and returns 409 with a plain sentence otherwise (`F07-T07`). Run and request-changes take an `Idempotency-Key` header, stored on `Job.idempotencyKey` (`F23-T05`).
+- The worker claims a `step_run` job only while it is still `queued`, and writes the new `ArtefactVersion`, the `UsageRecord`, the job result and `awaiting_review` in one transaction that checks the step is still `running`, so a cancel during generation keeps nothing.
 
 ### 6.3 One step, end to end
 
@@ -440,8 +443,13 @@ REST, JSON, versioned under `/api/v1`. All bodies are validated with Zod schemas
 - **Pagination:** cursor based (`?cursor=&limit=`).
 - **Authorisation:** one policy table (`apps/api/src/modules/auth/policy.ts`) maps `(role, action)` to allow/deny, and the `X-T01` matrix test reads the same table. Resources from other workspaces return **404**, so their existence isn't revealed.
 
+### Built in M3a
+
+Routes live under the workspace while the built-in local workspace stands in for accounts: `GET /workspaces/:id/studio` (Home's overview: active projects, the queue, recent approvals), `GET/POST /workspaces/:id/projects`, `GET/PATCH/DELETE /workspaces/:id/projects/:pid`, `POST …/projects/:pid/steps/:kind/run|approve|request-changes|cancel|reopen|unlock`, `GET/POST …/steps/:kind/versions`, `POST …/steps/:kind/versions/:n/restore`, `GET/POST /workspaces/:id/topic-queue`, `PATCH/DELETE …/topic-queue/:item`, `PUT …/topic-queue/order`, `GET /jobs?state=` and `GET /workspaces/:id/events` (SSE). A project's brief (topic, hook, format) is stored on `Project.brief`; a pick-one decision is stored on `ArtefactVersion.choice`. Deleting a project is a soft delete and returns its topic to the queue.
+
 ### Real-time
 
+- **Built in M3a:** API and worker append events to a Redis stream per workspace (`animatrix:events:<workspaceId>`, capped near 200 entries). Each SSE client reads the stream with its own blocking connection, so the stream id is the event id and `Last-Event-ID` resumes where it stopped. The web app opens one `EventSource` in the app shell and refreshes the studio, project and job queries an event touches; the project screen also polls every 4 s while a step runs, as a fallback.
 - **SSE** (not WebSockets) because updates only flow server → browser. Each event has an `id`; Redis keeps the last 200 events per job so a reconnect with `Last-Event-ID` replays what was missed (`F23-T04`).
 - The web app turns events into **TanStack Query cache updates**, so the board, job pages and notifications stay in sync with no polling.
 

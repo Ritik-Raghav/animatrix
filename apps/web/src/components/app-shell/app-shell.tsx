@@ -5,6 +5,7 @@ import { CommandPalette } from "@/components/command-palette";
 import { STORAGE_KEYS, storage } from "@/lib/storage";
 import { useHotkey } from "@/lib/use-hotkey";
 import { Header } from "./header";
+import { useLiveEvents } from "@/lib/use-live-events";
 import { Sidebar } from "./sidebar";
 
 export function AppShell() {
@@ -13,6 +14,7 @@ export function AppShell() {
   );
   const [paletteOpen, setPaletteOpen] = useState(false);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  useLiveEvents();
 
   const toggleSidebar = () =>
     setCollapsed((c) => {

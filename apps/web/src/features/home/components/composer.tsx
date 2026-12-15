@@ -1,5 +1,5 @@
 import type { Pitch } from "@animatrix/shared";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowUp } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { PitchOutcome } from "../../providers/components/sample-pitch";
@@ -13,6 +13,8 @@ import { scriptEstimate, SAMPLE_WORDS_PER_MINUTE } from "../format";
 import { isMac } from "@/lib/use-hotkey";
 import { splitScript } from "../format";
 import type { ComposerMode, VideoFormat, SceneTemplate } from "../types";
+import { useCreateProject } from "../../projects/project-api";
+import { useHomeDraft } from "../use-home-draft";
 import { useStudioChange, useStudioOverview } from "../use-studio";
 import { FormatMenu, TemplateMenu } from "./composer-options";
 
@@ -252,7 +254,16 @@ export function Composer({
               )}
             </div>
           )}
-          <PitchOutcome draft={draft} action={(pitch) => <SavePitch pitch={pitch} />} />
+          <PitchOutcome
+            draft={draft}
+            action={(pitch) => (
+              <SavePitch
+                pitch={pitch}
+                topic={draft.run?.input.topic ?? pitch.title}
+                format={format}
+              />
+            )}
+          />
           {(draft.error || draft.job.data?.state === "failed") && (
             <Link
               to="/providers"
@@ -279,32 +290,68 @@ export function Composer({
   );
 }
 
-function SavePitch({ pitch }: { pitch: Pitch }) {
+function SavePitch({ pitch, topic, format }: { pitch: Pitch; topic: string; format: VideoFormat }) {
   const overview = useStudioOverview();
   const change = useStudioChange();
+  const create = useCreateProject();
+  const navigate = useNavigate();
+  const { draft } = useHomeDraft();
   const saved = overview.data?.queue.some(
     (t) => t.title === pitch.title.trim() && t.hook === pitch.hook.trim(),
   );
-  if (saved)
-    return (
-      <Link to="/queue" className="w-fit text-14 text-blue hover:underline">
-        View in Topic queue
-      </Link>
-    );
+  const topicId =
+    draft.topicId && overview.data?.queue.some((t) => t.id === draft.topicId)
+      ? draft.topicId
+      : undefined;
+  const error = create.error ?? change.error;
   return (
-    <div className="grid justify-items-start gap-1">
-      <Button
-        size="sm"
-        className="pointer-coarse:h-11"
-        loading={change.isPending}
-        onClick={() => change.mutate({ type: "saveTopic", title: pitch.title, hook: pitch.hook })}
-      >
-        Add to Topic queue
-      </Button>
-      <p className="text-13 text-text-2">Saves the title and hook in this browser.</p>
-      {change.error && (
+    <div className="grid justify-items-start gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          size="sm"
+          variant="primary"
+          className="pointer-coarse:h-11"
+          loading={create.isPending}
+          onClick={() =>
+            create.mutate(
+              {
+                topic: topic.slice(0, 500),
+                format,
+                pitch,
+                ...(topicId ? { topicItemId: topicId } : {}),
+              },
+              {
+                onSuccess: (project) =>
+                  void navigate({ to: "/projects/$projectId", params: { projectId: project.id } }),
+              },
+            )
+          }
+        >
+          Start this video
+        </Button>
+        {saved ? (
+          <Link to="/queue" className="text-14 text-blue hover:underline">
+            View in Topic queue
+          </Link>
+        ) : (
+          <Button
+            size="sm"
+            className="pointer-coarse:h-11"
+            loading={change.isPending}
+            onClick={() =>
+              change.mutate({ type: "saveTopic", title: pitch.title, hook: pitch.hook })
+            }
+          >
+            Add to Topic queue
+          </Button>
+        )}
+      </div>
+      <p className="text-13 text-text-2">
+        Start this video opens a project with this pitch chosen. Research comes next.
+      </p>
+      {error && (
         <p role="alert" className="text-13 text-red">
-          {change.error.message}
+          {error.message}
         </p>
       )}
     </div>

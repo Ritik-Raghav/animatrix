@@ -1,4 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { useSampleStudio } from "./sample-studio";
+
+test.beforeEach(({ page }) => useSampleStudio(page));
 
 test("F28-T07: both asset library URLs load", async ({ page }) => {
   for (const path of ["/assets", "/assets/"]) {

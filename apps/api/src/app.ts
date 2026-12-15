@@ -8,6 +8,7 @@ import { requestId } from "./middleware/request-id";
 import type { SystemProbes } from "./modules/system/checks";
 import { healthRouter, readinessRouter, systemStatusRouter } from "./modules/system/routes";
 import { aiRouter, type AiRouteDeps } from "./modules/ai/routes";
+import { projectsRouter, type ProjectRouteDeps } from "./modules/projects/routes";
 import { voiceRouter, type VoiceRouteDeps } from "./modules/voice/routes";
 
 export interface AppDeps {
@@ -21,6 +22,8 @@ export interface AppDeps {
   ai?: Omit<AiRouteDeps, "mode">;
   /** Voice providers, the default voice, pronunciations and the voice profile (F05). */
   voice?: Omit<VoiceRouteDeps, "mode">;
+  /** Projects, steps, versions, the topic queue, jobs and live events (M3a). */
+  projects?: Omit<ProjectRouteDeps, "mode">;
 }
 
 export const API_PREFIX = "/api/v1";
@@ -77,6 +80,7 @@ export function createApp(deps: AppDeps): Express {
   api.use(systemStatusRouter(routeOptions));
   if (deps.ai) api.use(aiRouter({ ...deps.ai, mode: deps.mode }));
   if (deps.voice) api.use(voiceRouter({ ...deps.voice, mode: deps.mode }));
+  if (deps.projects) api.use(projectsRouter({ ...deps.projects, mode: deps.mode }));
   app.use(API_PREFIX, api);
 
   app.use(notFound());

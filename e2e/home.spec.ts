@@ -1,4 +1,7 @@
 import { expect, test } from "@playwright/test";
+import { useSampleStudio } from "./sample-studio";
+
+test.beforeEach(({ page }) => useSampleStudio(page));
 
 test("F06-T06: the topic queue reorders by keyboard and drag, survives refresh and feeds Home", async ({
   page,

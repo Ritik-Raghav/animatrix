@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { STEP_KINDS } from "./pipeline";
 import { pitchSetSchema } from "./artefacts";
 
 /*
@@ -368,6 +369,18 @@ export const llmJobDataSchema = z.discriminatedUnion("kind", [
     ...jobIds,
     provider: z.enum(LOCAL_PROVIDERS),
     model: z.string(),
+  }),
+  /** A pipeline step inside a project (M3). */
+  z.object({
+    kind: z.literal("step_run"),
+    ...jobIds,
+    projectId: z.uuid(),
+    stepId: z.uuid(),
+    step: z.enum(STEP_KINDS),
+    /** The creator's note when they asked for changes. */
+    note: z.string().max(1000).optional(),
+    count: z.number().int().min(1).max(10).optional(),
+    allowCli: z.literal(true).optional(),
   }),
 ]);
 export type LlmJobData = z.infer<typeof llmJobDataSchema>;

@@ -1,14 +1,22 @@
 import { queryOptions, useMutation, useQueryClient, useQuery } from "@tanstack/react-query";
+import { storage } from "@/lib/storage";
+import { apiStudioService } from "./api-studio-service";
 import { sampleStudioService } from "./sample-studio-service";
 import type { StudioService, StudioChange } from "./studio-service";
 
-/** The service Home uses. Swap for the API client when the projects API exists. */
-export const studioService: StudioService = sampleStudioService;
+/** Set to "sample" to run the screens on the sample data (unit and screen tests). */
+export const STUDIO_SOURCE_KEY = "animatrix:studio-source";
+
+/** Home, Projects and the Topic queue read the projects API (M3a). */
+export const studioService: StudioService =
+  import.meta.env.MODE === "test" || storage.get(STUDIO_SOURCE_KEY) === "sample"
+    ? sampleStudioService
+    : apiStudioService();
 
 export const studioOverviewQuery = queryOptions({
   queryKey: ["studio", "overview"],
   queryFn: () => studioService.getOverview(),
-  staleTime: 60_000,
+  staleTime: 30_000,
 });
 
 export function useStudioOverview() {
