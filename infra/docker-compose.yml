@@ -52,6 +52,15 @@ services:
       REDIS_URL: redis://redis:6379
       TRUST_PROXY: "true"
       API_PORT: "4000"
+      # Provider keys are encrypted with this; set it in the repository's .env.
+      ANIMATRIX_KEK: ${ANIMATRIX_KEK:-}
+      ANIMATRIX_KEK_VERSION: ${ANIMATRIX_KEK_VERSION:-1}
+      ANIMATRIX_KEK_PREVIOUS: ${ANIMATRIX_KEK_PREVIOUS:-}
+      # Ollama and LM Studio run on the host, not in a container.
+      OLLAMA_URL: ${DOCKER_OLLAMA_URL:-http://host.docker.internal:11434}
+      LMSTUDIO_URL: ${DOCKER_LMSTUDIO_URL:-http://host.docker.internal:1234}
+    extra_hosts: &host-gateway
+      - "host.docker.internal:host-gateway"
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
@@ -60,6 +69,7 @@ services:
   worker:
     build: { <<: *build, target: worker }
     environment: *app-env
+    extra_hosts: *host-gateway
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }

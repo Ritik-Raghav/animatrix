@@ -1,3 +1,5 @@
+import { keyringFromEnv } from "@animatrix/ai/secrets";
+import { createPrismaClient } from "@animatrix/db";
 import { createLogger } from "@animatrix/shared/logger";
 import { loadConfig } from "./config";
 import { startWorker } from "./runtime";
@@ -12,11 +14,16 @@ const logger = createLogger({
   service: "worker",
 });
 
+const db = createPrismaClient({ connectionString: env.DATABASE_URL, max: 8 });
+const keyring = keyringFromEnv(env);
+if (!keyring) logger.warn("ANIMATRIX_KEK is not set: jobs can only use local models");
+
 const worker = await startWorker({
   redisUrl: env.REDIS_URL,
   logger,
   version: APP_VERSION,
   ...(env.WORKER_ID ? { workerId: env.WORKER_ID } : {}),
+  llm: { db, keyring, localUrls: { ollama: env.OLLAMA_URL, lmstudio: env.LMSTUDIO_URL } },
 });
 
 let shuttingDown = false;
@@ -30,6 +37,7 @@ async function shutdown(signal: string): Promise<void> {
   }, SHUTDOWN_TIMEOUT_MS);
   force.unref();
   await worker.stop();
+  await db.$disconnect();
   logger.info("shutdown complete");
   process.exit(0);
 }

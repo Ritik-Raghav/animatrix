@@ -1,0 +1,83 @@
+import type { z } from "zod";
+
+/** Every LLM provider Animatrix can talk to. Adding one means adding it to the registry. */
+export { LLM_PROVIDERS, type LlmProviderId } from "@animatrix/shared";
+import type { LlmProviderId } from "@animatrix/shared";
+
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface TextRequest {
+  model: string;
+  system?: string;
+  messages: ChatMessage[];
+  /** Upper bound on output tokens, including any thinking the model does. */
+  maxOutputTokens?: number;
+  /** Ignored for models whose provider fixes sampling (the registry says which). */
+  temperature?: number;
+}
+
+export interface Usage {
+  inputTokens: number;
+  outputTokens: number;
+}
+
+export type FinishReason = "stop" | "length" | "refusal" | "other";
+
+export interface TextResult {
+  text: string;
+  usage: Usage;
+  /** The model that actually answered (a server-side fallback can change it). */
+  model: string;
+  finishReason: FinishReason;
+}
+
+export interface StructuredResult<T> {
+  data: T;
+  usage: Usage;
+  model: string;
+  /** True when the first answer failed validation and a repair round fixed it. */
+  repaired: boolean;
+}
+
+export interface ModelInfo {
+  id: string;
+  label?: string;
+  /** Parameter count in billions, for local models. */
+  paramsB?: number;
+  quantization?: string;
+  sizeBytes?: number;
+  contextLength?: number;
+}
+
+export interface ConnectionReport {
+  latencyMs: number;
+  models: ModelInfo[];
+  /** Runtime version, for local providers. */
+  version?: string;
+}
+
+export interface LlmAdapter {
+  readonly provider: LlmProviderId;
+  listModels(signal?: AbortSignal): Promise<ModelInfo[]>;
+  generateText(req: TextRequest, signal?: AbortSignal): Promise<TextResult>;
+  generateStructured<T>(
+    req: TextRequest,
+    schema: z.ZodType<T>,
+    signal?: AbortSignal,
+  ): Promise<StructuredResult<T>>;
+  /** Lists models and measures latency. Throws a normalised `AiError` on failure. */
+  testConnection(signal?: AbortSignal): Promise<ConnectionReport>;
+}
+
+export interface AdapterOptions {
+  apiKey?: string;
+  baseUrl?: string;
+  /** Injected in tests; defaults to the global fetch. */
+  fetch?: typeof fetch;
+  timeoutMs?: number;
+  /** Cloud SDK retries; tests turn them off. */
+  maxRetries?: number;
+}

@@ -26,7 +26,7 @@
     "db:studio": "bun run --cwd packages/db studio",
     "infra:up": "docker compose -f infra/docker-compose.yml up -d postgres redis",
     "infra:down": "docker compose -f infra/docker-compose.yml down",
-    "stack:up": "docker compose -f infra/docker-compose.yml up -d --build",
+    "stack:up": "docker compose --env-file .env -f infra/docker-compose.yml up -d --build",
     "check": "bun run format:check && bun run lint && bun run lint:design && bun run typecheck && bun run test",
     "qa:visual": "node e2e/visual-qa.ts",
     "lint:design": "node packages/config/design-lint.ts --self-test"

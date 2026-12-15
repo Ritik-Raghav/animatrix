@@ -169,6 +169,22 @@
 - Generation settings per stage: temperature, max output tokens (with safe bounds).
 - Local models: an "offline mode" badge; no data leaves the machine.
 
+**Two ways to connect (M2a, built)**
+
+- **Use an API key** for Claude, OpenAI or Gemini, or **run models on this computer** with Ollama or LM Studio. Both can be connected at once; each pipeline stage picks its own model, so a local model can write pitches while a cloud model writes the script.
+- **Finding local models:** the Animatrix server (which runs on the creator's computer in full mode) asks Ollama (`http://localhost:11434`) and LM Studio (`http://localhost:1234`) what is installed. Embedding models are hidden. Each model gets a tier from its size until the capability check has run. If neither is running, the page says how to start one and offers **Check again**.
+- **Honest quality:** each stage shows the tier of the chosen model, and a local model below the size threshold says it may give weaker results.
+- Until accounts arrive (M1), everything belongs to one built-in local workspace.
+
+**Local model setup (M2b)**
+
+- **Hardware check:** the server reads graphics memory (`nvidia-smi`, `rocm-smi`, or `system_profiler` on macOS), RAM and free disk space. Inside Docker, or where the GPU can't be read, a short form asks for the graphics card instead.
+- **Recommendations:** a curated list of tested local models, each with download size, memory needed, licence and a quality tier per stage, sorted into _Runs well_ (fits in graphics memory), _Runs slowly_ (spills into RAM) and hidden when too large.
+- **Downloads in the app** through Ollama's pull API, with progress, Cancel and resume, after a free-space check. Animatrix never installs system software: if Ollama isn't installed, it links to the official installer for the operating system and offers **Check again**.
+- **After a download:** the capability check and a short speed test run automatically, and the result is shown in plain terms ("a full script takes about 4 minutes on this computer").
+- **Sharing the GPU:** a local model is unloaded before a voice or render job needs the graphics card.
+- In demo mode, local detection, hardware checks and downloads are hidden.
+
 **Rules**
 
 - API keys are encrypted at rest (AES-256-GCM, with a key from the server environment), shown only as `sk-…abcd`, never returned in full, and never logged.
@@ -194,6 +210,13 @@
 | F04-T11 | E     | Add an OpenAI key → Test connection → pick a model for "Script" → generate a pitch                                                           |
 | F04-T12 | I     | Rotating the encryption key re-encrypts all stored keys (migration script)                                                                   |
 | F04-T13 | U     | Prompt-injection guard: text from sources and uploads is wrapped as data, and the system prompt tells the model to ignore instructions in it |
+| F04-T14 | U     | Local discovery: Ollama and LM Studio model lists are parsed, embedding models are hidden, and each model is tiered by its parameter size    |
+| F04-T15 | I     | Neither local runtime is running → each reports unreachable with a start hint, and nothing is saved                                          |
+| F04-T16 | I     | Demo mode → local detection, hardware and download routes return 404                                                                         |
+| F04-T17 | U     | (M2b) Hardware fit: memory needed vs graphics memory and RAM gives _Runs well_, _Runs slowly_ or hidden                                      |
+| F04-T18 | I     | (M2b) A download streams progress, Cancel stops it, and too little free disk space refuses before it starts                                  |
+| F04-T19 | U     | (M2b) Before a voice or render job, a loaded local model is unloaded                                                                         |
+| F04-T20 | I     | A sample pitch runs through the `llm` queue and records a usage row with the model actually used and its cost                                |
 
 ---
 

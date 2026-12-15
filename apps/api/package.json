@@ -14,8 +14,10 @@
     "test:int": "vitest run --config vitest.int.config.ts"
   },
   "dependencies": {
+    "@animatrix/ai": "workspace:*",
     "@animatrix/db": "workspace:*",
     "@animatrix/shared": "workspace:*",
+    "bullmq": "6.7.14",
     "express": "5.3.0",
     "helmet": "9.0.0",
     "ioredis": "6.2.0",

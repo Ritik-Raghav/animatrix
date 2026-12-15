@@ -1,0 +1,170 @@
+import {
+  adapterForCredential,
+  costMicros,
+  CredentialError,
+  FallbackExhausted,
+  isAiError,
+  isCloudModelAllowed,
+  LLM_REGISTRY,
+  pitchesPrompt,
+  PITCHES_PROMPT_VERSION,
+  ProviderUnavailable,
+  runWithFallback,
+  type ChainLink,
+  type CredentialDeps,
+} from "@animatrix/ai";
+import { SecretError } from "@animatrix/ai/secrets";
+import type { Database } from "@animatrix/db";
+import {
+  llmJobDataSchema,
+  pitchProblems,
+  pitchSetSchema,
+  type JobError,
+  type LlmJobData,
+  type LlmProviderId,
+  type SamplePitchResult,
+} from "@animatrix/shared";
+import { UnrecoverableError, type Job } from "bullmq";
+import type { Logger } from "pino";
+
+export interface LlmProcessorDeps extends CredentialDeps {
+  db: Database;
+  logger: Logger;
+}
+
+class JobFailure extends Error {
+  constructor(readonly error: JobError) {
+    super(error.message);
+  }
+}
+
+/** Local models get a tighter output budget; cloud adapters use their own default. */
+const LOCAL_MAX_OUTPUT = 3_000;
+
+async function samplePitch(
+  deps: LlmProcessorDeps,
+  data: LlmJobData,
+  signal: AbortSignal,
+): Promise<SamplePitchResult> {
+  const settings = await deps.db.stageModelSetting.findMany({
+    where: { workspaceId: data.workspaceId, stage: "pitches" },
+    orderBy: { fallbackOrder: "asc" },
+    include: { providerCredential: true },
+  });
+  if (!settings.length) {
+    throw new JobFailure({ code: "no_model", message: "No model is chosen for Pitches." });
+  }
+  const chain: ChainLink[] = settings.map((s) => ({
+    provider: s.providerCredential.provider as LlmProviderId,
+    model: s.model,
+    adapter: adapterForCredential(s.providerCredential, deps),
+  }));
+
+  const prompt = pitchesPrompt({ topic: data.input.topic, format: data.input.format, count: 1 });
+  const started = performance.now();
+  const { result, link, attempts } = await runWithFallback(
+    chain,
+    (l) =>
+      l.adapter.generateStructured(
+        {
+          model: l.model,
+          ...prompt,
+          ...(LLM_REGISTRY[l.provider].kind === "local"
+            ? { maxOutputTokens: LOCAL_MAX_OUTPUT }
+            : {}),
+        },
+        pitchSetSchema,
+        signal,
+      ),
+    signal,
+  );
+  // A server-side fallback can answer with another model; price it as that model when listed.
+  const priced = isCloudModelAllowed(link.provider, result.model) ? result.model : link.model;
+  return {
+    pitches: result.data.pitches,
+    provider: link.provider,
+    model: result.model,
+    requestedModel: link.model,
+    attempts,
+    usage: result.usage,
+    costMicros: costMicros(link.provider, priced, result.usage),
+    durationMs: Math.round(performance.now() - started),
+    repaired: result.repaired,
+    promptVersion: PITCHES_PROMPT_VERSION,
+    warnings: pitchProblems(result.data, 1),
+  };
+}
+
+/** What the creator sees when a job fails: never a stack trace, always something to do. */
+export function describeFailure(err: unknown): JobError {
+  if (err instanceof JobFailure) return err.error;
+  if (err instanceof FallbackExhausted) {
+    const last = err.last;
+    return {
+      code: "all_failed",
+      message:
+        err.attempts.length === 1
+          ? `The model for Pitches failed: ${err.attempts[0]!.error}`
+          : `All ${err.attempts.length} models for Pitches failed.`,
+      ...(last instanceof ProviderUnavailable && last.hint ? { hint: last.hint } : {}),
+      attempts: err.attempts,
+    };
+  }
+  if (err instanceof CredentialError) return { code: err.reason, message: err.message };
+  if (err instanceof SecretError)
+    return { code: "secret", message: `${err.message} Add the key again.` };
+  if (isAiError(err)) {
+    return {
+      code: err.code,
+      message:
+        err.code === "auth"
+          ? "The provider rejected the API key. Check it on the AI providers page."
+          : err.message,
+      ...(err instanceof ProviderUnavailable && err.hint ? { hint: err.hint } : {}),
+    };
+  }
+  return { code: "internal", message: "Something went wrong while drafting. It has been logged." };
+}
+
+/** Jobs on the `llm` queue (ARCHITECTURE.md section 7.4). */
+export const createLlmProcessor =
+  (deps: LlmProcessorDeps) =>
+  async (job: Job<unknown>, _token?: string, signal?: AbortSignal): Promise<SamplePitchResult> => {
+    const data = llmJobDataSchema.parse(job.data);
+    const { db } = deps;
+    await db.job.update({
+      where: { id: data.jobId },
+      data: { state: "running", startedAt: new Date(), attempts: { increment: 1 } },
+    });
+    try {
+      const result = await samplePitch(deps, data, signal ?? new AbortController().signal);
+      await db.$transaction([
+        db.usageRecord.create({
+          data: {
+            jobId: data.jobId,
+            provider: result.provider,
+            model: result.model,
+            inputTokens: result.usage.inputTokens,
+            outputTokens: result.usage.outputTokens,
+            costMicros: BigInt(result.costMicros),
+          },
+        }),
+        db.job.update({
+          where: { id: data.jobId },
+          data: { state: "succeeded", progress: 100, finishedAt: new Date(), result },
+        }),
+      ]);
+      await job.updateProgress(100);
+      return result;
+    } catch (err) {
+      const error = describeFailure(err);
+      if (error.code === "internal")
+        deps.logger.error({ err, jobId: data.jobId }, "llm job crashed");
+      await db.job.update({
+        where: { id: data.jobId },
+        data: { state: "failed", finishedAt: new Date(), error },
+      });
+      // The fallback chain already retried; BullMQ shouldn't run it again.
+      throw new UnrecoverableError(error.message);
+    }
+  };

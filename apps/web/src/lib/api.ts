@@ -25,6 +25,28 @@ export async function apiGet<S extends z.ZodType>(
   schema: S,
   init: RequestInit = {},
 ): Promise<z.infer<S>> {
+  const res = await send(path, init);
+  return schema.parse(await res.json());
+}
+
+/** A write. JSON in, and JSON out when a schema is given (204s return undefined). */
+export async function apiSend<S extends z.ZodType>(
+  method: "POST" | "PUT" | "PATCH" | "DELETE",
+  path: string,
+  schema: S | null,
+  body?: unknown,
+): Promise<z.infer<S>> {
+  const res = await send(path, {
+    method,
+    ...(body === undefined
+      ? {}
+      : { body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }),
+  });
+  if (!schema || res.status === 204) return undefined as z.infer<S>;
+  return schema.parse(await res.json());
+}
+
+async function send(path: string, init: RequestInit): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(path, {
@@ -47,6 +69,5 @@ export async function apiGet<S extends z.ZodType>(
         : (problem?.detail ?? problem?.title ?? `Request failed (${res.status}).`);
     throw new ApiError(res.status, problem, message);
   }
-
-  return schema.parse(await res.json());
+  return res;
 }

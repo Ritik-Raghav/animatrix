@@ -1,8 +1,12 @@
+import { keyringFromEnv } from "@animatrix/ai/secrets";
 import { createPrismaClient } from "@animatrix/db";
+import { QUEUE_PREFIX, type LlmJobData } from "@animatrix/shared";
+import { Queue } from "bullmq";
 import { Redis } from "ioredis";
 import { createApp } from "./app";
 import { loadConfig } from "./config";
 import { createLogger } from "@animatrix/shared/logger";
+import { ensureLocalWorkspace } from "./modules/ai/workspace";
 import { databaseProbe, redisProbe, workerHeartbeats } from "./modules/system/checks";
 import { APP_VERSION } from "./version";
 
@@ -19,6 +23,22 @@ const db = createPrismaClient({ connectionString: env.DATABASE_URL });
 const redis = new Redis(env.REDIS_URL, { lazyConnect: false, maxRetriesPerRequest: 2 });
 redis.on("error", (err) => logger.warn({ err: err.message }, "redis connection error"));
 
+// A malformed key stops start-up; a missing one only disables saving API keys.
+const keyring = keyringFromEnv(env);
+if (!keyring) logger.warn("ANIMATRIX_KEK is not set: API keys can't be saved until it is");
+
+const llmQueue = new Queue<LlmJobData>("llm", {
+  connection: new Redis(env.REDIS_URL, { maxRetriesPerRequest: null }),
+  prefix: QUEUE_PREFIX,
+});
+llmQueue.on("error", (err) => logger.warn({ err: err.message }, "llm queue error"));
+
+if (env.ANIMATRIX_MODE === "full") {
+  await ensureLocalWorkspace(db).catch((err: unknown) =>
+    logger.error({ err }, "couldn't create the local workspace; is the database migrated?"),
+  );
+}
+
 const app = createApp({
   logger,
   version: APP_VERSION,
@@ -28,6 +48,20 @@ const app = createApp({
     database: databaseProbe(db),
     redis: redisProbe(redis),
     workers: workerHeartbeats(redis),
+  },
+  ai: {
+    db,
+    keyring,
+    localUrls: { ollama: env.OLLAMA_URL, lmstudio: env.LMSTUDIO_URL },
+    enqueue: async (data) => {
+      // One attempt: the fallback chain inside the job does the retrying (F04-T07).
+      await llmQueue.add(data.kind, data, {
+        jobId: data.jobId,
+        attempts: 1,
+        removeOnComplete: { age: 24 * 3600 },
+        removeOnFail: { age: 7 * 24 * 3600 },
+      });
+    },
   },
 });
 
@@ -50,7 +84,7 @@ async function shutdown(signal: string): Promise<void> {
   force.unref();
 
   await new Promise<void>((resolve) => server.close(() => resolve()));
-  await Promise.allSettled([db.$disconnect(), redis.quit()]);
+  await Promise.allSettled([db.$disconnect(), redis.quit(), llmQueue.close()]);
   logger.info("shutdown complete");
   process.exit(0);
 }

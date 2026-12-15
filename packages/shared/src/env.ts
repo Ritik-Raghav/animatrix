@@ -54,6 +54,14 @@ export const baseEnvSchema = z.object({
   ANIMATRIX_MODE: z.enum(["full", "demo"]).default("full"),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
+  /** Base64 key (32 bytes) that encrypts provider API keys. Without it, keys can't be saved. */
+  ANIMATRIX_KEK: z.string().trim().optional().default(""),
+  ANIMATRIX_KEK_VERSION: z.coerce.number().int().min(1).default(1),
+  /** Older keys that still decrypt during a rotation: "1:base64,2:base64". */
+  ANIMATRIX_KEK_PREVIOUS: z.string().trim().optional().default(""),
+  /** Where the local runtimes listen. Inside Docker these point at host.docker.internal. */
+  OLLAMA_URL: z.url({ protocol: /^https?$/ }).default("http://localhost:11434"),
+  LMSTUDIO_URL: z.url({ protocol: /^https?$/ }).default("http://localhost:1234"),
 });
 
 export const apiEnvSchema = baseEnvSchema.extend({

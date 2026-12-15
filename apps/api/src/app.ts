@@ -7,6 +7,7 @@ import { notFound } from "./middleware/not-found";
 import { requestId } from "./middleware/request-id";
 import type { SystemProbes } from "./modules/system/checks";
 import { healthRouter, readinessRouter, systemStatusRouter } from "./modules/system/routes";
+import { aiRouter, type AiRouteDeps } from "./modules/ai/routes";
 
 export interface AppDeps {
   logger: Logger;
@@ -15,6 +16,8 @@ export interface AppDeps {
   mode: "full" | "demo";
   trustProxy?: boolean;
   checkTimeoutMs?: number;
+  /** Providers, stage models and sample pitches (F04). Left out in tests that don't need them. */
+  ai?: Omit<AiRouteDeps, "mode">;
 }
 
 export const API_PREFIX = "/api/v1";
@@ -69,6 +72,7 @@ export function createApp(deps: AppDeps): Express {
 
   const api = express.Router();
   api.use(systemStatusRouter(routeOptions));
+  if (deps.ai) api.use(aiRouter({ ...deps.ai, mode: deps.mode }));
   app.use(API_PREFIX, api);
 
   app.use(notFound());

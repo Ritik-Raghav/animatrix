@@ -326,6 +326,15 @@ for each model:
 record UsageRecord (model actually used, tokens, cost)
 ```
 
+### 7.4a Local runtimes
+
+- **Discovery (M2a):** the API probes Ollama (`GET /api/version`, `GET /api/tags`) and LM Studio (`GET /api/v1/models`, falling back to the OpenAI-compatible `GET /v1/models`) at their default addresses, or at `OLLAMA_URL` and `LMSTUDIO_URL`. Inside Docker these point at `host.docker.internal`. Probes have a short timeout and never save anything; connecting a runtime creates a `ProviderCredential` with a base URL and no key.
+- **Calls:** Ollama uses its native `POST /api/chat` with `format` set to the JSON Schema; LM Studio uses its OpenAI-compatible `POST /v1/chat/completions` with a `json_schema` response format.
+- **Hardware and downloads (M2b):** the worker reads the GPU with `nvidia-smi`, `rocm-smi` or `system_profiler` (arguments as arrays, short timeout), and downloads through Ollama's `POST /api/pull`, streaming progress over SSE. A recommended-model list in the registry carries download size, memory needed and licence.
+- **Workspace until M1:** a single built-in local workspace (fixed id) owns providers and stage settings. Routes already take `:workspaceId`, so accounts only change who may resolve it.
+- **Demo mode** disables discovery, hardware checks and downloads, and stores no keys: the provider routes answer 404 there, except `GET /registry`.
+- **As built in M2a:** `packages/ai` holds the registry, the five adapters (official SDKs for Claude, OpenAI's Responses API and Gemini; plain HTTP for Ollama and LM Studio), the structured-output repair round, the fallback runner, prompts and AES-256-GCM sealing. Each sealed key is bound to its workspace and credential row as associated data. The worker's `llm` queue runs the sample pitch through the stage's chain and writes the result and a `UsageRecord`; the page polls `GET /jobs/:id` once a second until the SSE stream (F23) replaces it.
+
 ### 7.5 TTS layer (`packages/tts`)
 
 Same pattern: `TtsAdapter.synthesize({ text, voiceId, style, seed, speed }) → WAV 48 kHz mono`. Adapters: `qwen-local` (HTTP to `services/tts`), `elevenlabs`, `openai-tts`. **Own recording** isn't an adapter; it's an upload path that goes through the same QC and alignment.
@@ -391,20 +400,20 @@ REST, JSON, versioned under `/api/v1`. All bodies are validated with Zod schemas
 
 ### Main routes
 
-| Area         | Routes                                                                                                                                                                                                                     |
-| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Auth         | `POST /auth/signup` · `/auth/signin` · `/auth/signout` · `/auth/signout-all` · `/auth/verify` · `/auth/reset/request` · `/auth/reset/confirm` · `GET /auth/oauth/:provider` · `/auth/oauth/:provider/callback` · `GET /me` |
-| Workspaces   | `GET/POST /workspaces` · `GET/PATCH/DELETE /workspaces/:id` · `/workspaces/:id/members` · `/workspaces/:id/brand-kit` · `/workspaces/:id/topic-queue`                                                                      |
-| Providers    | `GET/POST /workspaces/:id/providers` · `PATCH/DELETE /providers/:pid` · `POST /providers/:pid/test` · `GET /providers/:pid/models` · `GET/PUT /workspaces/:id/stage-models` · `GET /registry`                              |
-| Projects     | `GET/POST /workspaces/:id/projects` · `GET/PATCH/DELETE /projects/:id` · `POST /projects/:id/duplicate`                                                                                                                    |
-| Steps        | `GET /projects/:id/steps` · `POST /projects/:id/steps/:kind/run` · `/approve` · `/request-changes` · `/unlock` · `/cancel`                                                                                                 |
-| Artefacts    | `GET /artefacts/:id` · `GET /artefacts/:id/versions` · `GET /artefacts/:id/versions/:n` · `POST /artefacts/:id/versions` (manual edit) · `POST /artefacts/:id/restore/:n` · `GET /artefacts/:id/diff?from=&to=`            |
-| Script tools | `POST /lint/script` (fast, synchronous) · `POST /spellcheck`                                                                                                                                                               |
-| Assets       | `POST /assets/upload-url` (pre-signed, multipart) · `POST /assets/:id/complete` · `GET /assets` · `GET /assets/:id/download-url` · `PATCH /assets/:id` (licence)                                                           |
-| Jobs         | `GET /jobs?state=&queue=` · `GET /jobs/:id` · `GET /jobs/:id/events` (**SSE**) · `GET /projects/:id/events` (SSE for the whole board) · `POST /jobs/:id/retry`                                                             |
-| Usage        | `GET /workspaces/:id/usage?from=&to=&groupBy=` · `PUT /workspaces/:id/budget`                                                                                                                                              |
-| Demo         | `POST /demo/session`                                                                                                                                                                                                       |
-| Ops          | `GET /health` · `GET /ready` · `/admin/queues` (Bull Board, admin only)                                                                                                                                                    |
+| Area         | Routes                                                                                                                                                                                                                             |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Auth         | `POST /auth/signup` · `/auth/signin` · `/auth/signout` · `/auth/signout-all` · `/auth/verify` · `/auth/reset/request` · `/auth/reset/confirm` · `GET /auth/oauth/:provider` · `/auth/oauth/:provider/callback` · `GET /me`         |
+| Workspaces   | `GET/POST /workspaces` · `GET/PATCH/DELETE /workspaces/:id` · `/workspaces/:id/members` · `/workspaces/:id/brand-kit` · `/workspaces/:id/topic-queue`                                                                              |
+| Providers    | `GET/POST /workspaces/:id/providers` · `PATCH/DELETE /providers/:pid` · `POST /providers/:pid/test` · `GET /workspaces/:id/local` · `GET/PUT /workspaces/:id/stage-models` · `POST /workspaces/:id/sample-pitch` · `GET /registry` |
+| Projects     | `GET/POST /workspaces/:id/projects` · `GET/PATCH/DELETE /projects/:id` · `POST /projects/:id/duplicate`                                                                                                                            |
+| Steps        | `GET /projects/:id/steps` · `POST /projects/:id/steps/:kind/run` · `/approve` · `/request-changes` · `/unlock` · `/cancel`                                                                                                         |
+| Artefacts    | `GET /artefacts/:id` · `GET /artefacts/:id/versions` · `GET /artefacts/:id/versions/:n` · `POST /artefacts/:id/versions` (manual edit) · `POST /artefacts/:id/restore/:n` · `GET /artefacts/:id/diff?from=&to=`                    |
+| Script tools | `POST /lint/script` (fast, synchronous) · `POST /spellcheck`                                                                                                                                                                       |
+| Assets       | `POST /assets/upload-url` (pre-signed, multipart) · `POST /assets/:id/complete` · `GET /assets` · `GET /assets/:id/download-url` · `PATCH /assets/:id` (licence)                                                                   |
+| Jobs         | `GET /jobs?state=&queue=` · `GET /jobs/:id` · `GET /jobs/:id/events` (**SSE**) · `GET /projects/:id/events` (SSE for the whole board) · `POST /jobs/:id/retry`                                                                     |
+| Usage        | `GET /workspaces/:id/usage?from=&to=&groupBy=` · `PUT /workspaces/:id/budget`                                                                                                                                                      |
+| Demo         | `POST /demo/session`                                                                                                                                                                                                               |
+| Ops          | `GET /health` · `GET /ready` · `/admin/queues` (Bull Board, admin only)                                                                                                                                                            |
 
 ### Conventions
 
@@ -524,14 +533,15 @@ Full ADRs go in `docs/adr/`.
 
 ## 16. Build plan (milestones)
 
-| Milestone                       | Scope                                                                                 | Done when                                                             |
-| ------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| **M0: Foundations**             | Monorepo, CI, Docker Compose, env validation, Prisma schema, design tokens, app shell | `docker compose up` gives a running, empty app; CI green              |
-| **M1: Accounts and workspaces** | F01, F02, F03, F28 basics                                                             | Sign up → onboarding → workspace with brand kit                       |
-| **M2: AI layer**                | F04, F05, registry, capability check, usage records                                   | Test connection for each provider; a pitch generated with each        |
-| **M3: Writing pipeline**        | F06, F07, F08–F12, F23                                                                | Topic → locked script, with lint, versions and live progress          |
-| **M4: Voice and timing**        | F13, F14, Python tools contract, GPU lock                                             | Locked voice + `timeline.json` from AI voice and from an upload       |
-| **M5: Animation and render**    | F16, F18, renderer package, F24                                                       | Scene graph → preview → chunked 4K render that resumes after a crash  |
-| **M6: Sound and QC**            | F17, F19                                                                              | Licensed mix at −14 LUFS; every QC check green on the fixture project |
-| **M7: Publishing**              | F20, F27 demo mode, deployment                                                        | Public demo URL recruiters can click through                          |
-| **M8: Polish and extras**       | F15, F21, F22, F25, F26, F29                                                          | Lighthouse ≥ 90, axe clean, full Playwright suite green               |
+| Milestone                       | Scope                                                                                                    | Done when                                                             |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| **M0: Foundations**             | Monorepo, CI, Docker Compose, env validation, Prisma schema, design tokens, app shell                    | `docker compose up` gives a running, empty app; CI green              |
+| **M1: Accounts and workspaces** | F01, F02, F03, F28 basics                                                                                | Sign up → onboarding → workspace with brand kit                       |
+| **M2a: AI layer**               | F04 connect and choose: registry, adapters, encrypted keys, local discovery, stage models, usage records | Test connection for each provider; a sample pitch generated with each |
+| **M2b: Local model setup**      | F04 hardware check, recommendations, in-app downloads, capability check and speed test; F05              | A recommended local model downloaded, checked and used from the app   |
+| **M3: Writing pipeline**        | F06, F07, F08–F12, F23                                                                                   | Topic → locked script, with lint, versions and live progress          |
+| **M4: Voice and timing**        | F13, F14, Python tools contract, GPU lock                                                                | Locked voice + `timeline.json` from AI voice and from an upload       |
+| **M5: Animation and render**    | F16, F18, renderer package, F24                                                                          | Scene graph → preview → chunked 4K render that resumes after a crash  |
+| **M6: Sound and QC**            | F17, F19                                                                                                 | Licensed mix at −14 LUFS; every QC check green on the fixture project |
+| **M7: Publishing**              | F20, F27 demo mode, deployment                                                                           | Public demo URL recruiters can click through                          |
+| **M8: Polish and extras**       | F15, F21, F22, F25, F26, F29                                                                             | Lighthouse ≥ 90, axe clean, full Playwright suite green               |
