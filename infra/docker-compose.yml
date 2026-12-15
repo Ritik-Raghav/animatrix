@@ -14,7 +14,7 @@ services:
       POSTGRES_USER: animatrix
       POSTGRES_PASSWORD: animatrix
       POSTGRES_DB: animatrix
-    ports: ["${POSTGRES_HOST_PORT:-55432}:5432"]
+    ports: ["127.0.0.1:${POSTGRES_HOST_PORT:-55432}:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U animatrix"]
@@ -24,7 +24,7 @@ services:
   redis:
     image: redis:7-alpine
     command: ["redis-server", "--appendonly", "yes"]
-    ports: ["${REDIS_HOST_PORT:-56379}:6379"]
+    ports: ["127.0.0.1:${REDIS_HOST_PORT:-56379}:6379"]
     volumes: [redisdata:/data]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]

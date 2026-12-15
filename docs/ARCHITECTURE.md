@@ -488,6 +488,8 @@ REST, JSON, versioned under `/api/v1`. All bodies are validated with Zod schemas
 
 **Config:** all settings come from environment variables, validated at start-up with Zod (`packages/config/env.ts`); the app refuses to start with a bad config. See `.env.example`.
 
+Local Compose publishes Postgres and Redis only on IPv4 loopback. The web proxy serves the app for both `/assets` and `/assets/` and caches fingerprinted files below that prefix. API and nginx access logs omit query strings, as do problem response instance paths.
+
 **Migrations:** Prisma migrations run as a release step, never at app start-up.
 
 ---
