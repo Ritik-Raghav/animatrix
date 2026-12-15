@@ -73,9 +73,9 @@ export function Lockup({
 }) {
   return (
     <span className={cn("flex items-center gap-2", className)}>
-      <LogoMark className="size-6" />
+      <LogoMark className="size-7" />
       {showWordmark && (
-        <Wordmark className={cn("h-[15px] -translate-y-[14.8%]", wordmarkClassName)} />
+        <Wordmark className={cn("h-[17.5px] -translate-y-[14.8%]", wordmarkClassName)} />
       )}
     </span>
   );
