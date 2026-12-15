@@ -162,7 +162,9 @@ export function aiRouter(deps: AiRouteDeps): Router {
   async function credential(workspaceId: string, id: unknown) {
     const parsed = uuid.safeParse(id);
     const row = parsed.success
-      ? await db.providerCredential.findFirst({ where: { id: parsed.data, workspaceId } })
+      ? await db.providerCredential.findFirst({
+          where: { id: parsed.data, workspaceId, kind: "llm" },
+        })
       : null;
     if (!row) throw HttpError.notFound("No provider with that id.");
     return row;

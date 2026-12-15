@@ -8,6 +8,7 @@ import { requestId } from "./middleware/request-id";
 import type { SystemProbes } from "./modules/system/checks";
 import { healthRouter, readinessRouter, systemStatusRouter } from "./modules/system/routes";
 import { aiRouter, type AiRouteDeps } from "./modules/ai/routes";
+import { voiceRouter, type VoiceRouteDeps } from "./modules/voice/routes";
 
 export interface AppDeps {
   logger: Logger;
@@ -18,6 +19,8 @@ export interface AppDeps {
   checkTimeoutMs?: number;
   /** Providers, stage models and sample pitches (F04). Left out in tests that don't need them. */
   ai?: Omit<AiRouteDeps, "mode">;
+  /** Voice providers, the default voice, pronunciations and the voice profile (F05). */
+  voice?: Omit<VoiceRouteDeps, "mode">;
 }
 
 export const API_PREFIX = "/api/v1";
@@ -73,6 +76,7 @@ export function createApp(deps: AppDeps): Express {
   const api = express.Router();
   api.use(systemStatusRouter(routeOptions));
   if (deps.ai) api.use(aiRouter({ ...deps.ai, mode: deps.mode }));
+  if (deps.voice) api.use(voiceRouter({ ...deps.voice, mode: deps.mode }));
   app.use(API_PREFIX, api);
 
   app.use(notFound());

@@ -71,3 +71,17 @@ async function send(path: string, init: RequestInit): Promise<Response> {
   }
   return res;
 }
+
+/** Sends a file as the raw request body (no multipart), for audio and other uploads. */
+export async function apiUpload<S extends z.ZodType>(
+  path: string,
+  file: Blob,
+  schema: S,
+): Promise<z.infer<S>> {
+  const res = await send(path, {
+    method: "POST",
+    body: file,
+    headers: { "Content-Type": file.type || "application/octet-stream" },
+  });
+  return schema.parse(await res.json());
+}

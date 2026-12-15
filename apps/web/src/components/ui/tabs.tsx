@@ -10,10 +10,13 @@ export const Tabs = TabsPrimitive.Root;
 
 export function TabsList({ className, ...props }: ComponentProps<typeof TabsPrimitive.List>) {
   return (
-    <TabsPrimitive.List
-      className={cn("flex gap-1 border-b border-rule sm:gap-6", className)}
-      {...props}
-    />
+    // The hairline sits on a wrapper, so the strip itself can scroll sideways on phones.
+    <div className="border-b border-rule">
+      <TabsPrimitive.List
+        className={cn("flex gap-1 overflow-x-auto [scrollbar-width:none] sm:gap-6", className)}
+        {...props}
+      />
+    </div>
   );
 }
 
@@ -26,7 +29,7 @@ export function TabsTrigger({
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        "group relative -mb-px grid min-w-0 justify-items-start gap-0.5 rounded-t-control px-2 pb-3 pt-2 text-left sm:px-0",
+        "group relative grid shrink-0 justify-items-start gap-0.5 whitespace-nowrap rounded-t-control px-2 pb-3 pt-2 text-left sm:px-0",
         "text-text-2 transition-colors duration-120 hover:text-text data-[state=active]:text-text",
         "after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:origin-left after:scale-x-0 after:bg-blue after:transition-transform after:duration-(--dur-base) after:ease-out data-[state=active]:after:scale-x-100 motion-reduce:after:transition-none",
         className,

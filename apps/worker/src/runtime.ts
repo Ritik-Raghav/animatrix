@@ -10,6 +10,7 @@ import type { Logger } from "pino";
 import { startHeartbeat } from "./heartbeat";
 import { createLlmProcessor } from "./queues/llm";
 import { createSystemProcessor } from "./queues/system";
+import { createTtsProcessor, type TtsProcessorDeps } from "./queues/tts";
 
 /** What the `llm` queue needs. Without it the worker runs only the system queue. */
 export interface LlmWorkerDeps {
@@ -29,6 +30,8 @@ export interface StartWorkerOptions {
   workerId?: string;
   heartbeatIntervalMs?: number;
   llm?: LlmWorkerDeps;
+  /** What the `tts` queue needs (F05). */
+  tts?: Omit<TtsProcessorDeps, "logger" | "redis">;
 }
 
 export interface RunningWorker {
@@ -44,6 +47,7 @@ export async function startWorker({
   workerId = `${hostname()}-${process.pid}-${randomBytes(3).toString("hex")}`,
   heartbeatIntervalMs,
   llm,
+  tts,
 }: StartWorkerOptions): Promise<RunningWorker> {
   // BullMQ needs `maxRetriesPerRequest: null` on its blocking connection.
   const connection = new Redis(redisUrl, { maxRetriesPerRequest: null });
@@ -78,6 +82,21 @@ export async function startWorker({
       }),
     );
   }
+  // Plain commands (the GPU lock) don't share BullMQ's blocking connection.
+  const commands = tts ? new Redis(redisUrl, { maxRetriesPerRequest: 2 }) : null;
+  if (tts && commands) {
+    commands.on("error", (err) => logger.warn({ err: err.message }, "redis connection error"));
+    queues.push("tts");
+    // One at a time: local voices need the whole graphics card (section 8.1).
+    consume(
+      "tts",
+      new Worker("tts", createTtsProcessor({ ...tts, logger, redis: commands }), {
+        connection,
+        prefix: QUEUE_PREFIX,
+        concurrency: 1,
+      }),
+    );
+  }
   await Promise.all(workers.map((w) => w.waitUntilReady()));
 
   const heartbeat = startHeartbeat(
@@ -100,6 +119,7 @@ export async function startWorker({
     stop: async () => {
       await Promise.all(workers.map((w) => w.close()));
       await heartbeat.stop();
+      await commands?.quit();
       await connection.quit();
     },
   };

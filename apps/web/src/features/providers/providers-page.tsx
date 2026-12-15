@@ -21,6 +21,8 @@ import { Connections } from "./components/connections";
 import { LocalRuntimes } from "./components/local-runtimes";
 import { SamplePitch } from "./components/sample-pitch";
 import { StageModels as StageModelsTable } from "./components/stage-models";
+import { VoiceTab } from "./components/voice-tab";
+import { ttsProvidersQuery, voiceSetupQuery } from "./voice-api";
 
 /** A status dot: filled in a state colour, or a hollow ring when there's nothing yet. */
 function Dot({ tone }: { tone: "done" | "waiting" | "active" | "off" | "error" }) {
@@ -108,6 +110,28 @@ function computerMeta(runtimes: LocalRuntime[] | undefined, setup: LocalSetup | 
   );
 }
 
+function voiceMeta(connected: number | undefined, voiceName: string | undefined) {
+  if (voiceName)
+    return (
+      <>
+        <Dot tone="done" />
+        {voiceName}
+      </>
+    );
+  if (connected === undefined) return <>Loading</>;
+  return connected ? (
+    <>
+      <Dot tone="waiting" />
+      No voice chosen
+    </>
+  ) : (
+    <>
+      <Dot tone="off" />
+      Not connected
+    </>
+  );
+}
+
 /**
  * AI providers (F04) in three tabs: which model writes each step, the connections those models
  * come from, and the models that run on this computer. Each tab's label carries its live state.
@@ -119,15 +143,24 @@ export function ProvidersPage() {
   const stages = useQuery(stageModelsQuery);
   const local = useQuery(localQuery);
   const setup = useLocalSetup();
+  const voiceProviders = useQuery(ttsProvidersQuery);
+  const voice = useQuery(voiceSetupQuery);
   const search = useSearch({ from: "/providers" });
   const navigate = useNavigate({ from: "/providers" });
   const failed = registry.error ?? providers.error ?? stages.error;
   const ready = registry.data && providers.data && stages.data;
+  const loaded = Boolean(ready);
   const firstVisit = providers.data && !search.tab;
   const tab: ProviderTab =
     search.tab ?? (providers.data?.providers.length === 0 ? "connections" : "steps");
   const select = (next: string) =>
     void navigate({ search: { tab: next as ProviderTab }, replace: true });
+  // On a phone the tab strip scrolls; keep the open tab in view.
+  useEffect(() => {
+    document
+      .querySelector('[role="tab"][data-state="active"]')
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [tab, loaded]);
   // Pin the opening tab, so adding the first connection doesn't move the creator away from it.
   useEffect(() => {
     if (firstVisit) void navigate({ search: { tab }, replace: true });
@@ -142,7 +175,8 @@ export function ProvidersPage() {
       <header className="mb-8">
         <h1 className="type-title">AI providers</h1>
         <p className="mt-2 max-w-[62ch] text-14 text-text-2">
-          Connect the models Animatrix writes with, then choose one for each step of a video.
+          Connect the models that write and the voices that narrate, then choose one for each step
+          of a video.
         </p>
       </header>
       {failed ? (
@@ -171,6 +205,12 @@ export function ProvidersPage() {
             <TabsTrigger value="computer" meta={computerMeta(local.data?.runtimes, setup.data)}>
               This computer
             </TabsTrigger>
+            <TabsTrigger
+              value="voice"
+              meta={voiceMeta(voiceProviders.data?.providers.length, voice.data?.voice?.voiceName)}
+            >
+              Voice
+            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="steps" className="grid gap-14">
@@ -198,6 +238,10 @@ export function ProvidersPage() {
                 refreshLocal();
               }}
             />
+          </TabsContent>
+
+          <TabsContent value="voice">
+            <VoiceTab />
           </TabsContent>
 
           <TabsContent value="computer">

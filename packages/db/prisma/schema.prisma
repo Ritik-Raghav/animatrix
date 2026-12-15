@@ -265,9 +265,28 @@ model ProviderCredential {
 
   workspace          Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   stageModelSettings StageModelSetting[]
+  voicePreviews      VoicePreview[]
 
   @@unique([workspaceId, provider, label])
   @@index([workspaceId, kind])
+}
+
+/// A voice preview (F05), cached per voice and settings so the same request plays at once.
+model VoicePreview {
+  id                   String   @id @default(uuid(7)) @db.Uuid
+  workspaceId          String   @db.Uuid
+  providerCredentialId String   @db.Uuid
+  voiceId              String
+  /// Hash of the provider, voice, settings and the text after the pronunciation dictionary.
+  settingsKey          String
+  /// 48 kHz mono 16-bit WAV, about 10 seconds (under 1 MB).
+  audio                Bytes
+  durationSec          Float
+  createdAt            DateTime @default(now())
+
+  providerCredential ProviderCredential @relation(fields: [providerCredentialId], references: [id], onDelete: Cascade)
+
+  @@unique([providerCredentialId, voiceId, settingsKey])
 }
 
 model StageModelSetting {

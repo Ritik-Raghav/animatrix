@@ -546,3 +546,129 @@ test("F04-T21: connect signed-in accounts without keys and choose a model per st
   }
   expect(state.providers.map((row) => row.keyHint)).toEqual([null, null]);
 });
+
+/** A short silent 48 kHz WAV, so the preview can play in the browser. */
+function silentWav(seconds = 0.5): Buffer {
+  const data = Buffer.alloc(Math.round(48_000 * seconds) * 2);
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0);
+  header.writeUInt32LE(36 + data.length, 4);
+  header.write("WAVEfmt ", 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(48_000, 24);
+  header.writeUInt32LE(96_000, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write("data", 36);
+  header.writeUInt32LE(data.length, 40);
+  return Buffer.concat([header, data]);
+}
+
+test("F05-T06: preview a voice and set it as the workspace default", async ({ page }) => {
+  await stubApi(page, fresh());
+  const PROVIDER = "0190cccc-0000-7000-8000-000000000001";
+  const PREVIEW = "0190cccc-0000-7000-8000-0000000000aa";
+  const JOB = "0190cccc-0000-7000-8000-0000000000bb";
+  const providers: Record<string, unknown>[] = [];
+  let voice: Record<string, unknown> | null = null;
+  let previewBody: Record<string, unknown> | null = null;
+  let audioServed = false;
+  const setup = () => ({ voice, pronunciations: [], profile: null });
+
+  await page.route("**/api/v1/workspaces/current/voice/providers", (route) => {
+    if (route.request().method() === "POST") {
+      providers.push({
+        id: PROVIDER,
+        provider: "qwenLocal",
+        label: "Qwen3-TTS",
+        keyHint: null,
+        baseUrl: null,
+        status: "untested",
+        statusDetail: null,
+        lastTestedAt: null,
+        createdAt: NOW,
+      });
+      return route.fulfill({ status: 201, json: providers[0] });
+    }
+    return route.fulfill({ json: { providers } });
+  });
+  await page.route(`**/voice/providers/${PROVIDER}/test`, (route) => {
+    Object.assign(providers[0]!, {
+      status: "connected",
+      statusDetail: "Connected in 15 ms, 2 voices.",
+      lastTestedAt: NOW,
+    });
+    return route.fulfill({
+      json: { status: "connected", latencyMs: 15, voices: 2, testedAt: NOW },
+    });
+  });
+  await page.route(`**/voice/providers/${PROVIDER}/voices`, (route) =>
+    route.fulfill({
+      json: {
+        voices: [
+          { id: "aiden", name: "Aiden", description: "Sunny American male voice.", category: null },
+          { id: "ryan", name: "Ryan", description: "Dynamic male voice.", category: null },
+        ],
+      },
+    }),
+  );
+  await page.route("**/api/v1/workspaces/current/voice", (route) =>
+    route.fulfill({ json: setup() }),
+  );
+  await page.route("**/api/v1/workspaces/current/voice/default", (route) => {
+    voice = { ...(route.request().postDataJSON() as object), provider: "qwenLocal" };
+    return route.fulfill({ json: setup() });
+  });
+  await page.route("**/api/v1/workspaces/current/voice/previews", (route) => {
+    previewBody = route.request().postDataJSON() as Record<string, unknown>;
+    return route.fulfill({ status: 202, json: { jobId: JOB } });
+  });
+  await page.route(`**/api/v1/jobs/${JOB}`, (route) =>
+    route.fulfill({
+      json: {
+        id: JOB,
+        kind: "voice_preview",
+        state: "succeeded",
+        createdAt: NOW,
+        startedAt: NOW,
+        finishedAt: NOW,
+        error: null,
+        result: { previewId: PREVIEW, durationSec: 0.5, voiceId: "ryan", voiceName: "Ryan" },
+      },
+    }),
+  );
+  await page.route(`**/api/v1/voice/previews/${PREVIEW}`, (route) => {
+    audioServed = true;
+    return route.fulfill({ contentType: "audio/wav", body: silentWav() });
+  });
+
+  await page.goto("/providers?tab=voice");
+  const tab = page.getByRole("tab", { name: /Voice/ });
+  await expect(tab).toContainText("Not connected");
+  await page.getByRole("button", { name: "Connect Qwen3-TTS" }).click();
+  await expect(page.getByText("Qwen3-TTS connected")).toBeVisible();
+  await expect(tab).toContainText("No voice chosen");
+
+  const voices = page.getByRole("table", { name: "Qwen3-TTS voices" });
+  await page.getByLabel("Base style").fill("steady, full speaking voice");
+  await voices.getByRole("button", { name: "Preview Ryan" }).click();
+  await expect.poll(() => audioServed, { timeout: 5_000 }).toBe(true);
+  expect(previewBody).toMatchObject({
+    providerId: PROVIDER,
+    voiceId: "ryan",
+    settings: { speed: 1, style: "steady, full speaking voice", seed: 1234 },
+  });
+
+  await voices.getByRole("button", { name: /^Ryan/ }).click();
+  await expect(voices.getByRole("button", { name: /^Ryan/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await page.getByRole("button", { name: "Save as default voice" }).click();
+  await expect(page.getByText("Ryan is the default voice")).toBeVisible();
+  await expect(tab).toContainText("Ryan");
+  expect(voice).toMatchObject({ providerId: PROVIDER, voiceId: "ryan", voiceName: "Ryan" });
+  await expect(voices.getByRole("button", { name: /^Ryan/ }).getByText("Default")).toBeVisible();
+});

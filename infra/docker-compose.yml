@@ -59,6 +59,8 @@ services:
       # Ollama and LM Studio run on the host, not in a container.
       OLLAMA_URL: ${DOCKER_OLLAMA_URL:-http://host.docker.internal:11434}
       LMSTUDIO_URL: ${DOCKER_LMSTUDIO_URL:-http://host.docker.internal:1234}
+      # The Qwen3-TTS service (tts-studio) runs on the host; start it with TTS_HOST=0.0.0.0.
+      TTS_URL: ${DOCKER_TTS_URL:-http://host.docker.internal:8765}
     extra_hosts: &host-gateway
       - "host.docker.internal:host-gateway"
     depends_on:

@@ -17,6 +17,7 @@
     "@animatrix/ai": "workspace:*",
     "@animatrix/db": "workspace:*",
     "@animatrix/shared": "workspace:*",
+    "@animatrix/tts": "workspace:*",
     "bullmq": "6.7.14",
     "ioredis": "6.2.0",
     "pino": "10.4.0",

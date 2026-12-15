@@ -350,7 +350,12 @@ The host API and worker must run under the same OS account with the executables 
 
 ### 7.5 TTS layer (`packages/tts`)
 
-Same pattern: `TtsAdapter.synthesize({ text, voiceId, style, seed, speed }) → WAV 48 kHz mono`. Adapters: `qwen-local` (HTTP to `services/tts`), `elevenlabs`, `openai-tts`. **Own recording** isn't an adapter; it's an upload path that goes through the same QC and alignment.
+Same pattern: `TtsAdapter.synthesize({ text, voiceId, settings: { speed, style, seed } }) → WAV 48 kHz mono`, plus `listVoices` and `testConnection`. Adapters: `qwenLocal` (HTTP to the creator's Qwen3-TTS service, tts-studio, at `TTS_URL`), `elevenlabs` (official SDK, `pcm_24000`) and `openaiTts` (official SDK, `gpt-4o-mini-tts`, raw PCM). Each converts its output with ffmpeg (`aresample=48000`, `atempo` for speed where the provider has none), so the API and worker images install ffmpeg. **Own recording** isn't an adapter; it's an upload path that goes through the same QC and alignment.
+
+- Voice credentials are `ProviderCredential` rows with `kind: tts`, sealed like LLM keys. The default voice, the pronunciation dictionary and the voice profile live in `Workspace.profile` (`voice`, `pronunciations`, `voiceProfile`).
+- The API applies the dictionary (`applyPronunciations`, whole words only) to the preview text and hashes provider, voice, settings and text into a cache key. A cached `VoicePreview` returns at once; otherwise a `voice_preview` job goes on the `tts` queue and the browser polls `GET /jobs/:id`, then plays `GET /voice/previews/:id`.
+- The voice profile is measured in the API from the uploaded clip (raw request body, 30 MB limit): median pitch by YIN, integrated loudness per BS.1770-4 and spectral tilt from third-octave bands.
+- Inside Docker, tts-studio must listen on `0.0.0.0` (`TTS_HOST=0.0.0.0`) to be reachable at `host.docker.internal:8765`.
 
 ### 7.6 Secrets
 
@@ -372,7 +377,7 @@ Same pattern: `TtsAdapter.synthesize({ text, voiceId, style, seed, speed }) → 
 | `render` | 1           | Needs the **GPU lock**; chunks are child jobs (BullMQ **flows**) so a crash resumes from the last finished chunk |
 | `media`  | 2           | ffmpeg, mixing, QC scans                                                                                         |
 
-**GPU lock:** a Redis lock (`SET gpu:lock <jobId> NX PX 60000`, renewed by a heartbeat) so a TTS job and a render never share the 6 GB GPU (`F23-T03`).
+**GPU lock:** a Redis lock (`SET animatrix:gpu:lock <jobId> NX PX 60000`, renewed every 20 s and released only by its owner) so a TTS job and a render never share the 6 GB GPU (`F23-T03`). Built in `apps/worker/src/gpu-lock.ts`; local voice previews take it and unload Ollama's models first.
 
 ### 8.2 Python tools contract (`services/pipeline-py`)
 

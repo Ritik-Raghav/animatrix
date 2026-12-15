@@ -189,7 +189,7 @@ Use **Check** beside an installed Ollama or LM Studio model to test its output f
 - **Recommendations:** a curated list of tested local models, each with download size, memory needed, licence and a quality tier per stage, sorted into _Runs well_ (fits in graphics memory), _Runs slowly_ (spills into RAM) and hidden when too large.
 - **Downloads in the app** through Ollama's pull API, with progress, Cancel and resume, after a free-space check. Animatrix never installs system software: if Ollama isn't installed, it links to the official installer for the operating system and offers **Check again**.
 - **After a download:** the capability check and a short speed test run automatically, and the result is shown in plain terms ("a full script takes about 4 minutes on this computer").
-- The Ollama unload helper is ready for future voice and render jobs that need the graphics card.
+- Before a local voice job takes the graphics card, the `tts` queue unloads Ollama's models. Render jobs will do the same when they ship.
 - In demo mode, local detection, hardware checks and downloads are hidden.
 
 **Rules**
@@ -222,7 +222,7 @@ Use **Check** beside an installed Ollama or LM Studio model to test its output f
 | F04-T16 | I     | Demo mode → local detection, hardware and download routes return 404                                                                         |
 | F04-T17 | U     | Built. Graphics memory and RAM determine whether a model runs well, runs slowly or stays hidden.                                             |
 | F04-T18 | I     | Built. Downloads show progress and support cancellation. Insufficient free space blocks the download before it starts.                       |
-| F04-T19 | U     | Built and unit tested. The Ollama unload helper frees GPU memory. Voice and render jobs still need to call it when those queues ship.        |
+| F04-T19 | U     | Built. The Ollama unload helper frees GPU memory; local voice previews call it. Render jobs still need to when that queue ships.             |
 | F04-T20 | I     | A sample pitch runs through the `llm` queue and records a usage row with the model actually used and its cost                                |
 | F04-T21 | I, E  | Host account detection, keyless connections and model selection. Reject remote access, API credentials and unlisted CLI model names.         |
 
@@ -241,6 +241,15 @@ Use **Check** beside an installed Ollama or LM Studio model to test its output f
 | OpenAI TTS                              | Cloud API | Preset voices                                 |
 | **Own recording**                       | Upload    | No provider needed; cleaned and aligned (F13) |
 
+**Built (M2b).** The **Voice** tab on AI providers holds four sections:
+
+- **Voice providers:** Qwen3-TTS connects to the creator's own TTS service (tts-studio, `TTS_URL`, default `http://127.0.0.1:8765`). ElevenLabs and OpenAI TTS take an encrypted API key; a key that fails its test isn't kept.
+- **Default voice:** the provider's voices with a 10-second preview each, made with the current speed, style and seed. Previews run on the `tts` queue and are cached per voice and settings. Providers ignore settings they don't support (ElevenLabs has no style; OpenAI has no seed), and the form says so.
+- **Pronunciation:** the workspace dictionary, applied to every synthesis, previews included.
+- **Voice profile:** upload a reference clip (WAV, FLAC, MP3 and anything ffmpeg reads). Median pitch (YIN), integrated loudness (BS.1770) and spectral tilt (third-octave bands, 125 Hz to 8 kHz) are stored in the workspace profile for voice QC (F13).
+
+Every adapter converts its output to 48 kHz mono 16-bit WAV with ffmpeg, which the API and worker images include.
+
 **Variations**
 
 - Voice picker with a 10-second preview of each voice.
@@ -250,14 +259,14 @@ Use **Check** beside an installed Ollama or LM Studio model to test its output f
 
 **Tests**
 
-| ID      | Level | Test                                                                                                       |
-| ------- | ----- | ---------------------------------------------------------------------------------------------------------- |
-| F05-T01 | C     | Each adapter returns 48 kHz mono WAV, whatever the provider's native format                                |
-| F05-T02 | I     | Same text + voice + seed on local Qwen → identical audio hash                                              |
-| F05-T03 | I     | Local TTS service down → a clear error and a "Start TTS service" hint                                      |
-| F05-T04 | U     | Pronunciation dictionary is applied before synthesis, with whole words only ("pole" never changes "polar") |
-| F05-T05 | I     | Voice profile is measured from a clip and stored; a clip under 5 s is rejected                             |
-| F05-T06 | E     | Preview a voice, set it as the workspace default                                                           |
+| ID      | Level | Test                                                                                                                                                                                                                 |
+| ------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F05-T01 | C     | Each adapter returns 48 kHz mono WAV, whatever the provider's native format. Built. Qwen3-TTS (24 kHz WAV), ElevenLabs and OpenAI TTS (24 kHz PCM) all come out as 48 kHz mono 16-bit WAV, with speed applied.       |
+| F05-T02 | I     | Same text + voice + seed on local Qwen → identical audio hash. Built. Checked on the worker with a stand-in service, and against the real Qwen3-TTS service on the RTX 3050: identical hashes.                       |
+| F05-T03 | I     | Local TTS service down → a clear error and a "Start TTS service" hint. Built. The test and the voice list say the service isn't running, with a "Start TTS service" hint.                                            |
+| F05-T04 | U     | Pronunciation dictionary is applied before synthesis, with whole words only ("pole" never changes "polar"). Built. Whole words only, ignoring case, longest phrase first; "pole" never changes "polar" or "tadpole". |
+| F05-T05 | I     | Voice profile is measured from a clip and stored; a clip under 5 s is rejected. Built. Measured from any audio format and stored in the workspace profile; under 5 s or no speech → 422.                             |
+| F05-T06 | E     | Preview a voice, set it as the workspace default. Built. Connect Qwen3-TTS, preview a voice with a style, save it as the default; the tab label shows it.                                                            |
 
 ---
 

@@ -1,6 +1,6 @@
 import { keyringFromEnv } from "@animatrix/ai/secrets";
 import { createPrismaClient } from "@animatrix/db";
-import { QUEUE_PREFIX, type LlmJobData } from "@animatrix/shared";
+import { QUEUE_PREFIX, type LlmJobData, type TtsJobData } from "@animatrix/shared";
 import { Queue } from "bullmq";
 import { Redis } from "ioredis";
 import { createApp } from "./app";
@@ -33,6 +33,12 @@ const llmQueue = new Queue<LlmJobData>("llm", {
 });
 llmQueue.on("error", (err) => logger.warn({ err: err.message }, "llm queue error"));
 
+const ttsQueue = new Queue<TtsJobData>("tts", {
+  connection: new Redis(env.REDIS_URL, { maxRetriesPerRequest: null }),
+  prefix: QUEUE_PREFIX,
+});
+ttsQueue.on("error", (err) => logger.warn({ err: err.message }, "tts queue error"));
+
 if (env.ANIMATRIX_MODE === "full") {
   await ensureLocalWorkspace(db).catch((err: unknown) =>
     logger.error({ err }, "couldn't create the local workspace; is the database migrated?"),
@@ -63,6 +69,19 @@ const app = createApp({
       });
     },
   },
+  voice: {
+    db,
+    keyring,
+    ttsUrl: env.TTS_URL,
+    enqueue: async (data) => {
+      await ttsQueue.add(data.kind, data, {
+        jobId: data.jobId,
+        attempts: 1,
+        removeOnComplete: { age: 24 * 3600 },
+        removeOnFail: { age: 7 * 24 * 3600 },
+      });
+    },
+  },
 });
 
 const server = app.listen(env.API_PORT, env.API_HOST, () => {
@@ -84,7 +103,7 @@ async function shutdown(signal: string): Promise<void> {
   force.unref();
 
   await new Promise<void>((resolve) => server.close(() => resolve()));
-  await Promise.allSettled([db.$disconnect(), redis.quit(), llmQueue.close()]);
+  await Promise.allSettled([db.$disconnect(), redis.quit(), llmQueue.close(), ttsQueue.close()]);
   logger.info("shutdown complete");
   process.exit(0);
 }

@@ -4,6 +4,9 @@
  * rendered design audit (generic "AI slop" patterns and drift from DESIGN.md).
  *
  *   bun run qa:visual -- / /jobs          (app must be running; QA_BASE_URL defaults to :5173)
+ *   QA_STUBS=e2e/qa-stubs/voice.ts bun run qa:visual -- "/providers?tab=voice"
+ *                                         (a module whose default export stubs API routes, so a
+ *                                          populated state can be checked without real data)
  *
  * Screenshots go to docs/design/qa/<screen>/<viewport>-<theme>.png. Look at them: passing the
  * checks doesn't mean the screen is good.
@@ -11,7 +14,8 @@
 import { chromium, type Page } from "@playwright/test";
 import { auditDesign, formatFindings } from "./design-audit.ts";
 import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const BASE = process.env.QA_BASE_URL ?? "http://localhost:5173";
 const OUT = process.env.QA_OUT ?? "docs/design/qa";
@@ -26,6 +30,11 @@ const THEMES = [
   { name: "graphite", scheme: "dark" },
   { name: "paper", scheme: "light" },
 ] as const;
+
+type Stub = (page: Page) => Promise<void>;
+const stub: Stub | null = process.env.QA_STUBS
+  ? ((await import(pathToFileURL(resolve(process.env.QA_STUBS)).href)) as { default: Stub }).default
+  : null;
 
 const routes = process.argv.slice(2).filter((a) => a.startsWith("/"));
 if (routes.length === 0) routes.push("/");
@@ -86,6 +95,7 @@ for (const route of routes) {
       page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
       page.on("pageerror", (e) => errors.push(e.message));
 
+      await stub?.(page);
       await page.goto(BASE + route, { waitUntil: "networkidle" });
       await settle(page);
       const overflow = await page.evaluate(

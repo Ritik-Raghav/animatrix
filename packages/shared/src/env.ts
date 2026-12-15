@@ -62,6 +62,8 @@ export const baseEnvSchema = z.object({
   /** Where the local runtimes listen. Inside Docker these point at host.docker.internal. */
   OLLAMA_URL: z.url({ protocol: /^https?$/ }).default("http://localhost:11434"),
   LMSTUDIO_URL: z.url({ protocol: /^https?$/ }).default("http://localhost:1234"),
+  /** The creator's Qwen3-TTS service (tts-studio). Inside Docker, host.docker.internal:8765. */
+  TTS_URL: z.url({ protocol: /^https?$/ }).default("http://127.0.0.1:8765"),
 });
 
 export const apiEnvSchema = baseEnvSchema.extend({
