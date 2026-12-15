@@ -9,7 +9,7 @@ export function sendProblem(
   const body: Problem = {
     ...init,
     type: problemTypeUri(init.type),
-    instance: req.originalUrl,
+    instance: req.originalUrl.split("?", 1)[0] ?? req.path,
     requestId: req.requestId,
   };
   res.status(init.status).type("application/problem+json").json(body);

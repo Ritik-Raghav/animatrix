@@ -4,6 +4,7 @@ import {
   readinessSchema,
   systemStatusSchema,
 } from "@animatrix/shared";
+import { pino } from "pino";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 import { fail, hang, testApp } from "./test/helpers";
@@ -76,6 +77,16 @@ describe("GET /api/v1/system/status", () => {
 });
 
 describe("unknown routes", () => {
+  it("F04-T05: keeps query credentials out of access logs and problem details", async () => {
+    const logs: string[] = [];
+    const logger = pino({}, { write: (line) => logs.push(line) });
+    const res = await request(testApp({}, { logger })).get("/api/v1/nope?code=private-value");
+    expect(problemSchema.parse(res.body).instance).toBe("/api/v1/nope");
+    expect(res.text).not.toContain("private-value");
+    expect(logs.join("")).toContain("/api/v1/nope");
+    expect(logs.join("")).not.toContain("private-value");
+  });
+
   it("return RFC 9457 problem details with the request ID", async () => {
     const res = await request(testApp()).get("/api/v1/nope");
     expect(res.status).toBe(404);
