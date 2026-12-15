@@ -287,13 +287,18 @@ model StageModelSetting {
 }
 
 model ModelCapability {
-  provider   String
-  model      String
-  checkedAt  DateTime  @default(now())
-  jsonOk     Boolean
-  contextOk  Boolean
-  latencyMs  Int?
-  tier       ModelTier
+  provider     String
+  model        String
+  checkedAt    DateTime  @default(now())
+  jsonOk       Boolean
+  /// Structured answers that matched the schema first time, out of `jsonTries`.
+  jsonPasses   Int       @default(0)
+  jsonTries    Int       @default(0)
+  contextOk    Boolean
+  latencyMs    Int?
+  /// Writing speed on this computer, from the check's short answers.
+  tokensPerSec Float?
+  tier         ModelTier
 
   @@id([provider, model])
 }
@@ -313,9 +318,9 @@ model Project {
   updatedAt     DateTime      @updatedAt
   deletedAt     DateTime?
 
-  workspace  Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  steps      Step[]
-  topicItem  TopicQueueItem?
+  workspace Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  steps     Step[]
+  topicItem TopicQueueItem?
 
   @@unique([workspaceId, slug])
   @@index([workspaceId, status, updatedAt])

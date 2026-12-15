@@ -1,11 +1,16 @@
 import {
+  cliStatusSchema,
   connectionResultSchema,
+  hardwareViewSchema,
   jobViewSchema,
   localRuntimesSchema,
+  localSetupSchema,
+  type LocalSetup,
   providerViewSchema,
   registrySchema,
   stageModelsSchema,
   type CreateProviderBody,
+  type PutHardwareBody,
   type PutStageModelsBody,
   type SamplePitchBody,
   type StageModels,
@@ -36,6 +41,13 @@ export const providersQuery = queryOptions({
   queryKey: keys.providers,
   queryFn: ({ signal }) =>
     apiGet(`${W}/providers`, z.object({ providers: z.array(providerViewSchema) }), { signal }),
+});
+
+export const cliQuery = queryOptions({
+  queryKey: ["ai", "cli"],
+  queryFn: ({ signal }) => apiGet(`${W}/cli`, cliStatusSchema, { signal }),
+  retry: false,
+  staleTime: 30000,
 });
 
 export const localQuery = queryOptions({
@@ -104,11 +116,8 @@ export function useSaveStages() {
   });
 }
 
-export function useSamplePitch() {
-  return useMutation({
-    mutationFn: (body: SamplePitchBody) =>
-      apiSend("POST", `${W}/sample-pitch`, z.object({ jobId: z.uuid() }), body),
-  });
+export function startPitch(body: SamplePitchBody) {
+  return apiSend("POST", `${W}/sample-pitch`, z.object({ jobId: z.uuid() }), body);
 }
 
 export function useUpdateProvider() {
@@ -117,5 +126,72 @@ export function useUpdateProvider() {
     mutationFn: ({ id, ...body }: { id: string; label?: string; apiKey?: string }) =>
       apiSend("PATCH", `/api/v1/providers/${id}`, providerViewSchema, body),
     onSuccess: () => client.invalidateQueries({ queryKey: keys.providers }),
+  });
+}
+
+// ─── Local model setup (M2b) ────────────────────────────────────────────────
+
+export const setupKey = ["ai", "local-setup"] as const;
+
+/** Polls once a second while a download or check runs, otherwise stays put. */
+export const localSetupQuery = queryOptions({
+  queryKey: setupKey,
+  queryFn: ({ signal }) => apiGet(`${W}/local/setup`, localSetupSchema, { signal }),
+  retry: false,
+  refetchInterval: (query) => {
+    const data = query.state.data;
+    const busy = data && (data.models.some((m) => m.job) || data.checks.length > 0);
+    return busy ? 1_000 : false;
+  },
+});
+
+export function useSaveHardware() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (body: PutHardwareBody) =>
+      apiSend("PUT", `${W}/hardware`, hardwareViewSchema, body),
+    onSuccess: () => client.invalidateQueries({ queryKey: setupKey }),
+  });
+}
+
+// Track the returned id even when a job finishes before the first setup poll.
+export const startedKey = ["ai", "local-started"] as const;
+export function localJobIds(setup: LocalSetup) {
+  return [
+    ...setup.checks.map((j) => j.id),
+    ...setup.models.flatMap((m) => (m.job ? [m.job.id] : [])),
+  ];
+}
+function useLocalJobStarted() {
+  const client = useQueryClient();
+  return ({ jobId }: { jobId: string }) => {
+    client.setQueryData<string[]>(startedKey, (ids) => [...(ids ?? []), jobId]);
+    return client.invalidateQueries({ queryKey: setupKey });
+  };
+}
+
+export function useStartDownload() {
+  const onSuccess = useLocalJobStarted();
+  return useMutation({
+    mutationFn: (model: string) =>
+      apiSend("POST", `${W}/local/downloads`, z.object({ jobId: z.uuid() }), { model }),
+    onSuccess,
+  });
+}
+
+export function useStartCheck() {
+  const onSuccess = useLocalJobStarted();
+  return useMutation({
+    mutationFn: (body: { provider: "ollama" | "lmstudio"; model: string }) =>
+      apiSend("POST", `${W}/local/checks`, z.object({ jobId: z.uuid() }), body),
+    onSuccess,
+  });
+}
+
+export function useCancelJob() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => apiSend("POST", `/api/v1/jobs/${id}/cancel`, jobViewSchema),
+    onSuccess: () => client.invalidateQueries({ queryKey: setupKey }),
   });
 }

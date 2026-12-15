@@ -302,6 +302,9 @@ export const LLM_REGISTRY = {
   anthropic: { kind: "cloud", auth: "apiKey", models: { "claude-opus-5-5": {...}, "claude-sonnet-5-5": {...}, "claude-haiku-5-5": {...} } },
   openai:    { kind: "cloud", auth: "apiKey", models: { /* tested models */ } },
   gemini:    { kind: "cloud", auth: "apiKey", models: { /* tested models */ } },
+  claudeCode: { kind: "cli", auth: "none", defaultModel: "sonnet" },
+  codex: { kind: "cli", auth: "none", defaultModel: "default" },
+  antigravity: { kind: "cli", auth: "none", defaultModel: "gemini-4-hydrogen-medium" },
   ollama:    { kind: "local", auth: "none", defaultBaseUrl: "http://localhost:11434", discover: true, minParamsB: 7 },
   lmstudio:  { kind: "local", auth: "none", defaultBaseUrl: "http://localhost:1234/v1", discover: true, minParamsB: 7 },
 } satisfies Registry;
@@ -330,10 +333,20 @@ record UsageRecord (model actually used, tokens, cost)
 
 - **Discovery (M2a):** the API probes Ollama (`GET /api/version`, `GET /api/tags`) and LM Studio (`GET /api/v1/models`, falling back to the OpenAI-compatible `GET /v1/models`) at their default addresses, or at `OLLAMA_URL` and `LMSTUDIO_URL`. Inside Docker these point at `host.docker.internal`. Probes have a short timeout and never save anything; connecting a runtime creates a `ProviderCredential` with a base URL and no key.
 - **Calls:** Ollama uses its native `POST /api/chat` with `format` set to the JSON Schema; LM Studio uses its OpenAI-compatible `POST /v1/chat/completions` with a `json_schema` response format.
-- **Hardware and downloads (M2b):** the worker reads the GPU with `nvidia-smi`, `rocm-smi` or `system_profiler` (arguments as arrays, short timeout), and downloads through Ollama's `POST /api/pull`, streaming progress over SSE. A recommended-model list in the registry carries download size, memory needed and licence.
+- The API detects GPU memory with `nvidia-smi`, `rocm-smi` or `system_profiler` using argument arrays and a short timeout. It caches hardware for five minutes. A manual GPU setting in the workspace profile overrides detection. The API compares the catalogue's memory estimates with available graphics memory and RAM and checks free space before queueing an Ollama download.
+- The worker runs `pull_model` and `check_model` on the `llm` queue. It streams Ollama's `POST /api/pull` progress into the job result, watches for cancellation, and automatically checks each downloaded model. Checks measure structured output, long context and speed. Results are stored in `ModelCapability` by runtime and model. A failed check leaves a completed download installed.
+- AI providers polls `GET /workspaces/:workspaceId/local/setup` once a second during local jobs. When an id leaves the active list, the page reads `GET /jobs/:id` for the outcome and refreshes runtime discovery and stage options. SSE is planned for F23.
 - **Workspace until M1:** a single built-in local workspace (fixed id) owns providers and stage settings. Routes already take `:workspaceId`, so accounts only change who may resolve it.
 - **Demo mode** disables discovery, hardware checks and downloads, and stores no keys: the provider routes answer 404 there, except `GET /registry`.
 - **As built in M2a:** `packages/ai` holds the registry, the five adapters (official SDKs for Claude, OpenAI's Responses API and Gemini; plain HTTP for Ollama and LM Studio), the structured-output repair round, the fallback runner, prompts and AES-256-GCM sealing. Each sealed key is bound to its workspace and credential row as associated data. The worker's `llm` queue runs the sample pitch through the stage's chain and writes the result and a `UsageRecord`; the page polls `GET /jobs/:id` once a second until the SSE stream (F23) replaces it.
+
+Home and AI providers share the pitch job endpoint and the `usePitchJob` hook. The provider test defaults to one pitch. Home sends `count: 3` and an optional scene template identifier. The worker translates that identifier into a scene suggestion and checks the returned pitch count. The client keeps one job reference per screen in memory and polls by id. Rechecking status never submits another generation request.
+
+### 7.4b Personal CLI accounts
+
+`GET /workspaces/:workspaceId/cli` checks sign-in through the installed CLI. Connection tests use the same path through the adapter. A CLI credential stores only a provider reference and display metadata. Login files remain under the CLI's control. Discovery, connection, tests, stage selection and submission with a CLI in the chain require a loopback request. The worker checks the server-issued job flag before using a signed-in CLI. The demo router exposes no CLI endpoints.
+
+The host API and worker must run under the same OS account with the executables on PATH. Commands run without a shell in temporary directories, with fixed arguments, an allowlist of environment variables, stdin for creator content and a three-minute generation timeout. Claude Code uses safe mode with tools disabled. Codex runs in an ephemeral read-only session with user configuration ignored and shell tools disabled. Antigravity uses sandboxed streaming mode. The worker validates structured responses and keeps raw command diagnostics out of the job. CLI models have no posted API token price in Animatrix. Usage rows record zero direct API cost and the interface says **Account plan**. Provider quotas, model access and overage settings still apply.
 
 ### 7.5 TTS layer (`packages/tts`)
 

@@ -74,9 +74,29 @@ export function formatDuration(ms: number) {
 /** What a tier means for the stages a local model is good at, in one sentence. */
 export function fitSentence(tiers: Record<AiStage, ModelTier>): string {
   const good = (Object.keys(tiers) as AiStage[]).filter((s) => tiers[s] !== "weak");
-  if (good.length === 0) return "Small for this work: every step may give weaker results.";
+  if (good.length === 0) return "This model may give weaker results at every step.";
   if (good.length === Object.keys(tiers).length) return "Suitable for every step.";
   const names = good.map((s) => STAGE_LABEL[s].toLowerCase());
   const list = names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0];
-  return `Good for ${list}; weaker for long writing.`;
+  return `Good for ${list}. Less reliable for long scripts.`;
+}
+
+/** A full script is about 1,800 words (12 minutes at 150 wpm), roughly 2,400 tokens. */
+const SCRIPT_TOKENS = 2_400;
+const WORDS_PER_TOKEN = 0.75;
+
+/** "About 18 words a second here. A full script takes about 2 minutes." */
+export function speedSentence(tokensPerSec: number | null): string | null {
+  if (!tokensPerSec) return null;
+  const words = Math.max(1, Math.round(tokensPerSec * WORDS_PER_TOKEN));
+  const minutes = Math.max(1, Math.round(SCRIPT_TOKENS / tokensPerSec / 60));
+  return `About ${words} ${words === 1 ? "word" : "words"} a second here. A full script takes about ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`;
+}
+
+export function formatGb(gb: number) {
+  return `${Number(gb.toFixed(1))} GB`;
+}
+
+export function formatMb(mb: number) {
+  return formatGb(mb / 1024);
 }

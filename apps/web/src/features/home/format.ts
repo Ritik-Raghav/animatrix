@@ -14,3 +14,12 @@ export function scriptEstimate(text: string) {
   const duration = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
   return { words, duration };
 }
+
+/** Split narration locally, keeping explicit breaks and punctuation. */
+export function splitScript(script: string) {
+  const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
+  return script
+    .split(/\r?\n/u)
+    .flatMap((line) => Array.from(sentences.segment(line), (s) => s.segment.trim()))
+    .filter(Boolean);
+}

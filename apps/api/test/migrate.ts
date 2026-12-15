@@ -5,7 +5,7 @@ const DB_PACKAGE = fileURLToPath(new URL("../../../packages/db", import.meta.url
 
 /** Applies the real migrations to a test database, exactly as the release step does. */
 export function migrate(connectionString: string): void {
-  execFileSync("bunx", ["prisma", "migrate", "deploy"], {
+  execFileSync("bun", ["x", "prisma", "migrate", "deploy"], {
     cwd: DB_PACKAGE,
     env: { ...process.env, DATABASE_URL: connectionString },
     stdio: "pipe",

@@ -1,7 +1,9 @@
-import { useNavigate } from "@tanstack/react-router";
+import type { Pitch } from "@animatrix/shared";
+import { Link } from "@tanstack/react-router";
 import { ArrowUp } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { toast } from "sonner";
+import { PitchOutcome } from "../../providers/components/sample-pitch";
+import { usePitchJob } from "../../providers/use-pitch-job";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { Segmented } from "@/components/ui/segmented";
@@ -9,9 +11,9 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { scriptEstimate, SAMPLE_WORDS_PER_MINUTE } from "../format";
 import { isMac } from "@/lib/use-hotkey";
-import { ProviderRequiredError } from "../studio-service";
+import { splitScript } from "../format";
 import type { ComposerMode, VideoFormat, SceneTemplate } from "../types";
-import { useDraft } from "../use-studio";
+import { useStudioChange, useStudioOverview } from "../use-studio";
 import { FormatMenu, TemplateMenu } from "./composer-options";
 
 const MODES = [
@@ -86,147 +88,225 @@ export function Composer({
     field.scrollTop = position?.top ?? 0;
   }, [inputRef, mode]);
 
-  const [invalid, setInvalid] = useState<ComposerMode | null>(null);
-  const error =
-    invalid === mode && !value.trim()
-      ? mode === "topic"
-        ? "Describe the topic first."
-        : "Paste the script first."
-      : null;
-  const draft = useDraft();
-  const navigate = useNavigate();
+  const [invalid, setInvalid] = useState<string | null>(null);
+  const [lines, setLines] = useState<string[]>([]);
+  const draft = usePitchJob("home");
   const fieldId = useId();
   const errorId = `${fieldId}-error`;
+  const error = invalid;
 
   const submit = () => {
-    if (draft.isPending) return;
+    if (draft.running) return;
     const text = value.trim();
-    if (!text) {
-      setInvalid(mode);
+    if (!text || (mode === "topic" && (text.length < 3 || text.length > 500))) {
+      setInvalid(
+        mode === "script"
+          ? "Paste the script first."
+          : !text
+            ? "Describe the topic first."
+            : "Use 3 to 500 characters for your topic.",
+      );
       inputRef.current?.focus();
       return;
     }
     setInvalid(null);
-    draft.mutate(
-      { mode, format, text, ...(template ? { template: template.id } : {}) },
-      {
-        onError: (err) => {
-          if (err instanceof ProviderRequiredError) {
-            toast.error("Connect an AI provider to start drafting", {
-              description: "Animatrix drafts with Claude, OpenAI, Gemini or a local model.",
-              action: { label: "Connect one", onClick: () => void navigate({ to: "/providers" }) },
-            });
-          } else {
-            toast.error("Drafting didn't start", { description: err.message });
-          }
-        },
-      },
-    );
+    if (mode === "script") {
+      setLines(splitScript(text));
+      return;
+    }
+    draft.submit({ topic: text, format, count: 3, ...(template ? { template: template.id } : {}) });
   };
-
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        submit();
-      }}
-      aria-label="Video composer"
-      aria-busy={draft.isPending}
-      className={cn(
-        "rounded-control border bg-panel transition-[border-color,box-shadow] duration-120",
-        error
-          ? "border-red ring-1 ring-red"
-          : "border-rule-strong focus-within:border-blue focus-within:ring-1 focus-within:ring-blue",
-      )}
-    >
-      <label htmlFor={fieldId} className="sr-only">
-        {mode === "topic" ? "Video topic" : "Video script"}
-      </label>
-      <textarea
-        id={fieldId}
-        ref={inputRef}
-        value={value}
-        onBlur={(e) => {
-          const field = e.currentTarget;
-          positions.current[mode] = {
-            start: field.selectionStart,
-            end: field.selectionEnd,
-            top: field.scrollTop,
-          };
+    <>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
         }}
-        onChange={(e) => {
-          onChange(e.target.value);
-          if (e.target.value.trim()) setInvalid(null);
-        }}
-        onKeyDown={(e) => {
-          if (!e.nativeEvent.isComposing && e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-            e.preventDefault();
-            submit();
-          }
-        }}
-        placeholder={PLACEHOLDER[mode]}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? errorId : undefined}
-        rows={3}
+        aria-label="Video composer"
+        aria-busy={draft.running}
         className={cn(
-          "block min-h-28 w-full resize-none overflow-y-auto overscroll-contain bg-transparent px-4 pb-2 pt-4 text-16 leading-6 text-text outline-none [field-sizing:content] focus-visible:outline-none",
-          mode === "script" ? "max-h-[min(45dvh,28rem)]" : "max-h-60",
+          "rounded-control border bg-panel transition-[border-color,box-shadow] duration-120",
+          error
+            ? "border-red ring-1 ring-red"
+            : "border-rule-strong focus-within:border-blue focus-within:ring-1 focus-within:ring-blue",
         )}
-      />
-      {error && (
-        <p id={errorId} role="alert" className="px-4 pb-2 text-13 text-red">
-          {error}
+      >
+        <label htmlFor={fieldId} className="sr-only">
+          {mode === "topic" ? "Video topic" : "Video script"}
+        </label>
+        <textarea
+          id={fieldId}
+          ref={inputRef}
+          value={value}
+          readOnly={draft.running}
+          onBlur={(e) => {
+            const field = e.currentTarget;
+            positions.current[mode] = {
+              start: field.selectionStart,
+              end: field.selectionEnd,
+              top: field.scrollTop,
+            };
+          }}
+          onChange={(e) => {
+            onChange(e.target.value);
+            setInvalid(null);
+            if (mode === "script") setLines([]);
+          }}
+          onKeyDown={(e) => {
+            if (!e.nativeEvent.isComposing && e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              submit();
+            }
+          }}
+          placeholder={PLACEHOLDER[mode]}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
+          rows={3}
+          className={cn(
+            "block min-h-28 w-full resize-none overflow-y-auto overscroll-contain bg-transparent px-4 pb-2 pt-4 text-16 leading-6 text-text outline-none [field-sizing:content] focus-visible:outline-none",
+            mode === "script" ? "max-h-[min(45dvh,28rem)]" : "max-h-60",
+          )}
+        />
+        {error && (
+          <p id={errorId} role="alert" className="px-4 pb-2 text-13 text-red">
+            {error}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center gap-x-1 gap-y-2 px-2 pb-2 sm:px-3 sm:pb-3">
+          <Segmented
+            label="Input"
+            value={mode}
+            disabled={draft.running}
+            options={MODES}
+            className="mr-1 w-32"
+            onValueChange={(next) => {
+              setInvalid(null);
+              setMode(next);
+            }}
+          />
+          <FormatMenu value={format} onChange={setFormat} disabled={draft.running} />
+          <TemplateMenu
+            templates={templates}
+            value={template}
+            onChange={setTemplate}
+            disabled={draft.running}
+          />
+          <div className="ml-auto flex items-center gap-3 max-sm:w-full">
+            {estimate && (
+              <span className="text-right text-13 tabular-nums text-text-2 max-sm:mr-auto max-sm:text-left">
+                {estimate.words.toLocaleString("en-GB")} {estimate.words === 1 ? "word" : "words"}
+                <span className="block type-meta">
+                  ≈ {estimate.duration} at {SAMPLE_WORDS_PER_MINUTE} wpm
+                </span>
+              </span>
+            )}
+            <Tooltip
+              content={
+                <span className="flex items-center gap-1">
+                  <Kbd>{isMac() ? "⌘" : "Ctrl"}</Kbd>
+                  <Kbd>Enter</Kbd>
+                </span>
+              }
+            >
+              <Button
+                type="submit"
+                variant="primary"
+                loading={draft.running}
+                icon={<ArrowUp />}
+                aria-keyshortcuts="Control+Enter Meta+Enter"
+                className="h-10 max-sm:flex-1 pointer-coarse:h-11"
+              >
+                {SUBMIT[mode]}
+              </Button>
+            </Tooltip>
+          </div>
+        </div>
+      </form>
+      {mode === "topic" && (draft.submitting || draft.run || draft.error) && (
+        <section aria-label="Pitch drafts" className="mt-5 grid gap-3" aria-live="polite">
+          {draft.error && (
+            <div role="alert" className="grid gap-1 text-14">
+              <p className="text-red">
+                {draft.setupNeeded
+                  ? "Choose a model for Pitches to start drafting"
+                  : draft.error.message}
+              </p>
+              {draft.setupNeeded && (
+                <p className="text-text-2">
+                  Connect a provider and select a model for Pitches. Your topic will be here when
+                  you return.
+                </p>
+              )}
+            </div>
+          )}
+          {draft.run && !draft.submitting && (
+            <div className="flex items-baseline justify-between gap-3">
+              <h2 className="min-w-0 text-16 font-semibold wrap-anywhere">
+                {draft.run.input.topic}
+              </h2>
+              {!draft.running && (
+                <Button size="sm" variant="ghost" onClick={draft.dismiss}>
+                  Dismiss
+                </Button>
+              )}
+            </div>
+          )}
+          <PitchOutcome draft={draft} action={(pitch) => <SavePitch pitch={pitch} />} />
+          {(draft.error || draft.job.data?.state === "failed") && (
+            <Link
+              to="/providers"
+              className="w-fit text-14 text-blue underline-offset-4 hover:underline"
+            >
+              AI providers
+            </Link>
+          )}
+        </section>
+      )}
+      {mode === "script" && lines.length > 0 && (
+        <section aria-label="Script lines" className="mt-5">
+          <h2 className="mb-3 text-16 font-semibold">Script lines</h2>
+          <ol className="max-h-80 list-decimal divide-y divide-rule overflow-auto border-y border-rule pl-8 text-14 marker:text-text-2">
+            {lines.map((line, index) => (
+              <li className="py-2 pl-2 wrap-anywhere" key={index}>
+                {line}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+    </>
+  );
+}
+
+function SavePitch({ pitch }: { pitch: Pitch }) {
+  const overview = useStudioOverview();
+  const change = useStudioChange();
+  const saved = overview.data?.queue.some(
+    (t) => t.title === pitch.title.trim() && t.hook === pitch.hook.trim(),
+  );
+  if (saved)
+    return (
+      <Link to="/queue" className="w-fit text-14 text-blue hover:underline">
+        View in Topic queue
+      </Link>
+    );
+  return (
+    <div className="grid justify-items-start gap-1">
+      <Button
+        size="sm"
+        className="pointer-coarse:h-11"
+        loading={change.isPending}
+        onClick={() => change.mutate({ type: "saveTopic", title: pitch.title, hook: pitch.hook })}
+      >
+        Add to Topic queue
+      </Button>
+      <p className="text-13 text-text-2">Saves the title and hook in this browser.</p>
+      {change.error && (
+        <p role="alert" className="text-13 text-red">
+          {change.error.message}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-x-1 gap-y-2 px-2 pb-2 sm:px-3 sm:pb-3">
-        <Segmented
-          label="Input"
-          value={mode}
-          disabled={draft.isPending}
-          options={MODES}
-          className="mr-1 w-32"
-          onValueChange={(next) => {
-            setInvalid(null);
-            setMode(next);
-          }}
-        />
-        <FormatMenu value={format} onChange={setFormat} disabled={draft.isPending} />
-        <TemplateMenu
-          templates={templates}
-          value={template}
-          onChange={setTemplate}
-          disabled={draft.isPending}
-        />
-        <div className="ml-auto flex items-center gap-3 max-sm:w-full">
-          {estimate && (
-            <span className="text-right text-13 tabular-nums text-text-2 max-sm:mr-auto max-sm:text-left">
-              {estimate.words.toLocaleString("en-GB")} {estimate.words === 1 ? "word" : "words"}
-              <span className="block type-meta">
-                ≈ {estimate.duration} at {SAMPLE_WORDS_PER_MINUTE} wpm
-              </span>
-            </span>
-          )}
-          <Tooltip
-            content={
-              <span className="flex items-center gap-1">
-                <Kbd>{isMac() ? "⌘" : "Ctrl"}</Kbd>
-                <Kbd>Enter</Kbd>
-              </span>
-            }
-          >
-            <Button
-              type="submit"
-              variant="primary"
-              loading={draft.isPending}
-              icon={<ArrowUp />}
-              aria-keyshortcuts="Control+Enter Meta+Enter"
-              className="h-10 max-sm:flex-1 pointer-coarse:h-11"
-            >
-              {SUBMIT[mode]}
-            </Button>
-          </Tooltip>
-        </div>
-      </div>
-    </form>
+    </div>
   );
 }

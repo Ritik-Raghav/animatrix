@@ -7,7 +7,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./registry": "./src/registry.ts",
-    "./secrets": "./src/secrets.ts"
+    "./secrets": "./src/secrets.ts",
+    "./hardware": "./src/local/hardware.ts"
   },
   "scripts": {
     "lint": "eslint .",

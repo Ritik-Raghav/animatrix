@@ -77,7 +77,7 @@ describe("registry", () => {
 
   it("names a listed default model for every cloud provider", () => {
     for (const p of Object.values(LLM_REGISTRY)) {
-      if (p.kind === "cloud") expect(p.models).toHaveProperty([p.defaultModel!]);
+      if (p.kind !== "local") expect(p.models).toHaveProperty([p.defaultModel!]);
       else expect(p.defaultBaseUrl).toMatch(/^http:\/\/localhost:\d+$/);
     }
   });

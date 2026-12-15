@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { storage } from "@/lib/storage";
 import type { ActivityEvent } from "./types";
-import { ProviderRequiredError, type StudioService } from "./studio-service";
+import type { StudioService } from "./studio-service";
 import type { StudioOverview } from "./types";
 
 /**
@@ -343,5 +343,4 @@ export const sampleStudioService: StudioService = {
     if (storage.get(key) !== next) throw new Error("Allow browser storage to save sample changes.");
     return Promise.resolve(overview(edits));
   },
-  draft: () => Promise.reject(new ProviderRequiredError()),
 };

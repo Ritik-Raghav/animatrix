@@ -1,3 +1,4 @@
+import type { CliProvider } from "@animatrix/shared";
 import { toast } from "sonner";
 import { useAddProvider, useTestProvider } from "./api";
 
@@ -7,7 +8,7 @@ export function useConnectLocal() {
   const test = useTestProvider();
   return {
     pending: add.isPending || test.isPending,
-    connect: async (provider: "ollama" | "lmstudio", name: string) => {
+    connect: async (provider: "ollama" | "lmstudio" | CliProvider, name: string) => {
       try {
         const row = await add.mutateAsync({ provider });
         const result = await test.mutateAsync(row.id);

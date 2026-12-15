@@ -8,3 +8,6 @@ export { createAdapter, type AdapterFactory } from "./create-adapter";
 export { pitchesPrompt, PITCHES_PROMPT_VERSION, type PitchesPromptInput } from "./prompts/pitches";
 export { asData } from "./prompts/untrusted";
 export * from "./credentials";
+export * from "./local/catalogue";
+export * from "./local/check";
+export * from "./local/ollama-ops";

@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import {
   AuthError,
+  createAdapter,
   discoverLocal,
+  withCapability,
   isAiError,
   isCloudModelAllowed,
   LLM_REGISTRY,
@@ -13,10 +15,12 @@ import {
   type CredentialDeps,
   type ModelInfo,
 } from "@animatrix/ai";
+import { detectHardware, type Hardware } from "@animatrix/ai/hardware";
 import { keyHint, sealSecret, secretContext } from "@animatrix/ai/secrets";
 import type { Database } from "@animatrix/db";
 import {
   AI_STAGES,
+  CLI_PROVIDERS,
   createProviderBodySchema,
   putStageModelsBodySchema,
   samplePitchBodySchema,
@@ -34,6 +38,7 @@ import { Router, type Request } from "express";
 import { z } from "zod";
 import { HttpError } from "../../errors";
 import { adapterFor, toView } from "./credentials";
+import { localSetupRouter } from "./local-routes";
 import { LOCAL_WORKSPACE, resolveWorkspace } from "./workspace";
 
 /** Puts a job on the `llm` queue. BullMQ in production, a fake in tests. */
@@ -45,9 +50,25 @@ export interface AiRouteDeps extends CredentialDeps {
   enqueue: EnqueueLlmJob;
   /** How long a connection test may take before it counts as unreachable. */
   testTimeoutMs?: number;
+  /** Reads the graphics card, RAM and disk. Swapped out in tests. */
+  detectHardware?: () => Promise<Hardware>;
 }
 
 const uuid = z.uuid();
+
+// An account signed in on this host must never become a remote model endpoint.
+function requireHost(req: Request) {
+  const local = ["localhost", "127.0.0.1", "::1", "[::1]", "::ffff:127.0.0.1"];
+  const origin = req.get("origin");
+  if (
+    !local.includes(req.socket.remoteAddress ?? "") ||
+    !local.includes(req.hostname) ||
+    (origin && (!URL.canParse(origin) || !local.includes(new URL(origin).hostname))) ||
+    req.get("sec-fetch-site") === "cross-site"
+  ) {
+    throw HttpError.notFound("CLI accounts are only available on this computer.");
+  }
+}
 
 function workspaceOf(req: Request): string {
   const id = resolveWorkspace(req.params.workspaceId as string | undefined);
@@ -68,7 +89,13 @@ function options(provider: LlmProviderId, models: ModelInfo[]): ModelOption[] {
 /** Turns a failed test into a status and a sentence the creator can act on. */
 function failure(err: unknown): Pick<ConnectionResult, "status" | "error" | "hint"> {
   if (err instanceof AuthError)
-    return { status: "invalid", error: "The provider rejected this key." };
+    return {
+      status: "invalid",
+      error:
+        err.provider && LLM_REGISTRY[err.provider].kind === "cli"
+          ? err.message
+          : "The provider rejected this key.",
+    };
   if (err instanceof RateLimitError) {
     return {
       status: "rate_limited",
@@ -85,7 +112,7 @@ function failure(err: unknown): Pick<ConnectionResult, "status" | "error" | "hin
   };
 }
 
-function connectedDetail(count: number, latencyMs: number, kind: "cloud" | "local") {
+function connectedDetail(count: number, latencyMs: number, kind: "cloud" | "local" | "cli") {
   if (count === 0) {
     return kind === "local"
       ? "Running, but no language models are installed yet."
@@ -104,6 +131,28 @@ export function aiRouter(deps: AiRouteDeps): Router {
 
   // Demo mode replays recorded runs: no keys are stored and nothing local is probed (F04-T16).
   if (deps.mode === "demo") return router;
+
+  router.get("/workspaces/:workspaceId/cli", async (req, res) => {
+    workspaceOf(req);
+    requireHost(req);
+    const providers = await Promise.all(
+      CLI_PROVIDERS.map(async (provider) => {
+        try {
+          await (deps.createAdapter ?? createAdapter)(provider).testConnection(
+            AbortSignal.timeout(deps.testTimeoutMs ?? 12000),
+          );
+          return { provider, ready: true, detail: "Signed in" };
+        } catch (err) {
+          return { provider, ready: false, detail: failure(err).error ?? "Sign-in unavailable." };
+        }
+      }),
+    );
+    res.set("Cache-Control", "no-store").json({ providers });
+  });
+
+  router.use(
+    localSetupRouter({ ...deps, detectHardware: deps.detectHardware ?? (() => detectHardware()) }),
+  );
 
   router.get("/workspaces/:workspaceId", (req, res) => {
     workspaceOf(req);
@@ -132,6 +181,7 @@ export function aiRouter(deps: AiRouteDeps): Router {
     const workspaceId = workspaceOf(req);
     const body = createProviderBodySchema.parse(req.body);
     const entry = LLM_REGISTRY[body.provider];
+    if (entry.kind === "cli") requireHost(req);
     if (entry.auth === "apiKey" && !body.apiKey) {
       throw HttpError.validation([
         { path: "apiKey", message: `Paste your ${entry.label} API key.` },
@@ -142,7 +192,7 @@ export function aiRouter(deps: AiRouteDeps): Router {
         { path: "apiKey", message: `${entry.label} doesn't use an API key.` },
       ]);
     }
-    if (entry.kind === "cloud" && body.baseUrl) {
+    if (entry.kind !== "local" && body.baseUrl) {
       throw HttpError.validation([
         { path: "baseUrl", message: `${entry.label} uses its own address.` },
       ]);
@@ -157,6 +207,8 @@ export function aiRouter(deps: AiRouteDeps): Router {
         })
       ).map((r) => r.label),
     );
+    if (entry.kind === "cli" && taken.size)
+      throw HttpError.conflict("This CLI is already connected.");
     let label = body.label ?? entry.label;
     if (body.label && taken.has(label)) {
       throw HttpError.conflict(`You already have a ${entry.label} connection called "${label}".`);
@@ -192,7 +244,7 @@ export function aiRouter(deps: AiRouteDeps): Router {
         { path: "apiKey", message: `${entry.label} doesn't use an API key.` },
       ]);
     }
-    if (body.baseUrl && entry.kind === "cloud") {
+    if (body.baseUrl && entry.kind !== "local") {
       throw HttpError.validation([
         { path: "baseUrl", message: `${entry.label} uses its own address.` },
       ]);
@@ -236,6 +288,7 @@ export function aiRouter(deps: AiRouteDeps): Router {
   router.post("/providers/:providerId/test", async (req, res) => {
     const row = await credential(LOCAL_WORKSPACE.id, req.params.providerId);
     const provider = row.provider as LlmProviderId;
+    if (LLM_REGISTRY[provider].kind === "cli") requireHost(req);
     const adapter = adapterFor(row, deps);
     const testedAt = new Date();
     let result: ConnectionResult;
@@ -256,7 +309,13 @@ export function aiRouter(deps: AiRouteDeps): Router {
     }
     const detail =
       result.status === "connected"
-        ? connectedDetail(result.models.length, result.latencyMs ?? 0, LLM_REGISTRY[provider].kind)
+        ? CLI_PROVIDERS.some((id) => id === provider)
+          ? "Signed in on this computer"
+          : connectedDetail(
+              result.models.length,
+              result.latencyMs ?? 0,
+              LLM_REGISTRY[provider].kind,
+            )
         : (result.error ?? null);
     await db.providerCredential.update({
       where: { id: row.id },
@@ -271,7 +330,19 @@ export function aiRouter(deps: AiRouteDeps): Router {
 
   router.get("/workspaces/:workspaceId/local", async (req, res) => {
     workspaceOf(req);
-    const runtimes = await discoverLocal(deps.localUrls, deps.fetch);
+    const [runtimes, weak] = await Promise.all([
+      discoverLocal(deps.localUrls, deps.fetch),
+      db.modelCapability.findMany({
+        where: { tier: "weak", provider: { in: ["ollama", "lmstudio"] } },
+        select: { provider: true, model: true },
+      }),
+    ]);
+    for (const runtime of runtimes) {
+      for (const model of runtime.models) {
+        if (weak.some((c) => c.provider === runtime.provider && c.model === model.id))
+          model.tiers = withCapability(model.tiers, "weak");
+      }
+    }
     res.set("Cache-Control", "no-store").json({ runtimes });
   });
 
@@ -300,8 +371,9 @@ export function aiRouter(deps: AiRouteDeps): Router {
             message: "That provider isn't connected.",
           });
         const provider = row.provider as LlmProviderId;
+        if (LLM_REGISTRY[provider].kind === "cli") requireHost(req);
         // A model that isn't on the allowlist can't be selected (F04-T06).
-        if (LLM_REGISTRY[provider].kind === "cloud" && !isCloudModelAllowed(provider, link.model)) {
+        if (LLM_REGISTRY[provider].kind !== "local" && !isCloudModelAllowed(provider, link.model)) {
           errors.push({
             path: `${path}.model`,
             message: "That model isn't on the supported list.",
@@ -336,16 +408,27 @@ export function aiRouter(deps: AiRouteDeps): Router {
   router.post("/workspaces/:workspaceId/sample-pitch", async (req, res) => {
     const workspaceId = workspaceOf(req);
     const input = samplePitchBodySchema.parse(req.body);
-    const configured = await db.stageModelSetting.count({
+    const configured = await db.stageModelSetting.findMany({
       where: { workspaceId, stage: "pitches" },
+      select: { providerCredential: { select: { provider: true } } },
     });
-    if (!configured) throw HttpError.conflict("Choose a model for Pitches first.");
+    const cli = configured.some((row) =>
+      CLI_PROVIDERS.some((id) => id === row.providerCredential.provider),
+    );
+    if (cli) requireHost(req);
+    if (!configured.length) throw HttpError.conflict("Choose a model for Pitches first.");
     const jobId = randomUUID();
     await db.job.create({
       data: { id: jobId, queue: "llm", kind: "sample_pitch", requestId: req.requestId },
     });
     try {
-      await deps.enqueue({ kind: "sample_pitch", jobId, workspaceId, input });
+      await deps.enqueue({
+        kind: "sample_pitch",
+        jobId,
+        workspaceId,
+        input,
+        ...(cli ? { allowCli: true as const } : {}),
+      });
     } catch {
       await db.job.update({
         where: { id: jobId },

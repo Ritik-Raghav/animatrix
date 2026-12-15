@@ -39,7 +39,7 @@ const PITCHES: PitchSet = {
   ],
 };
 
-type Behaviour = (model: string) => Promise<StructuredResult<unknown>>;
+type Behaviour = (model: string, prompt: string) => Promise<StructuredResult<unknown>>;
 
 describe("the llm queue against real Postgres and Redis (F04-T07, F04-T20)", () => {
   let pg: StartedPostgreSqlContainer;
@@ -59,8 +59,14 @@ describe("the llm queue against real Postgres and Redis (F04-T07, F04-T20)", () 
       listModels: () => Promise.resolve([]),
       testConnection: () => Promise.resolve({ latencyMs: 1, models: [] }),
       generateText: () => Promise.reject(new Error("not used")),
-      generateStructured: <T>(req: { model: string }) =>
-        behaviour[provider]!(req.model) as Promise<StructuredResult<T>>,
+      generateStructured: <T>(req: {
+        model: string;
+        system?: string;
+        messages: { content: string }[];
+      }) =>
+        behaviour[provider]!(req.model, `${req.system} ${req.messages[0]?.content}`) as Promise<
+          StructuredResult<T>
+        >,
     };
   };
 
@@ -69,7 +75,7 @@ describe("the llm queue against real Postgres and Redis (F04-T07, F04-T20)", () 
       new PostgreSqlContainer("postgres:17-alpine").start(),
       new GenericContainer("redis:7-alpine").withExposedPorts(6379).start(),
     ]);
-    execFileSync("bunx", ["prisma", "migrate", "deploy"], {
+    execFileSync("bun", ["x", "prisma", "migrate", "deploy"], {
       cwd: fileURLToPath(new URL("../../../packages/db", import.meta.url)),
       env: { ...process.env, DATABASE_URL: pg.getConnectionUri() },
       stdio: "pipe",
@@ -92,7 +98,7 @@ describe("the llm queue against real Postgres and Redis (F04-T07, F04-T20)", () 
     });
     connection = new Redis(redisUrl, { maxRetriesPerRequest: null });
     queue = new Queue("llm", { connection, prefix: QUEUE_PREFIX });
-    events = new QueueEvents("llm", { connection: connection.duplicate(), prefix: QUEUE_PREFIX });
+    events = new QueueEvents("llm", { connection, prefix: QUEUE_PREFIX });
     await events.waitUntilReady();
   });
 
@@ -125,7 +131,7 @@ describe("the llm queue against real Postgres and Redis (F04-T07, F04-T20)", () 
     return id;
   }
 
-  async function run(chain: { providerId: string; model: string }[]) {
+  async function run(chain: { providerId: string; model: string }[], home = false) {
     await db.stageModelSetting.createMany({
       data: chain.map((link, fallbackOrder) => ({
         workspaceId: WORKSPACE,
@@ -143,7 +149,11 @@ describe("the llm queue against real Postgres and Redis (F04-T07, F04-T20)", () 
         kind: "sample_pitch",
         jobId,
         workspaceId: WORKSPACE,
-        input: { topic: "Why is the sky dark at night?", format: "explainer" },
+        input: {
+          topic: "Why is the sky dark at night?",
+          format: "explainer",
+          ...(home ? { count: 3 as const, template: "diagram" as const } : {}),
+        },
       },
       { jobId, attempts: 1 },
     );
@@ -153,6 +163,27 @@ describe("the llm queue against real Postgres and Redis (F04-T07, F04-T20)", () 
     );
     return { jobId, outcome, row: await db.job.findUniqueOrThrow({ where: { id: jobId } }) };
   }
+
+  it("F08-T01: Home sends the topic, format and scene template and returns all three pitches", async () => {
+    const providerId = await connect("ollama");
+    let prompt = "";
+    behaviour.ollama = (model, text) => {
+      prompt = text;
+      return Promise.resolve({
+        model,
+        usage: { inputTokens: 100, outputTokens: 500 },
+        repaired: false,
+        data: { pitches: [1, 2, 3].map((n) => ({ ...PITCHES.pitches[0], title: `Angle ${n}` })) },
+      });
+    };
+    const { row } = await run([{ providerId, model: "test-local" }], true);
+    expect(prompt).toContain("3 distinct pitches for a 10 to 14 minute landscape explainer");
+    expect(prompt).toContain("Why is the sky dark at night?");
+    expect(prompt).toContain("diagram built one piece at a time");
+    const result = samplePitchResultSchema.parse(row.result);
+    expect(result.pitches).toHaveLength(3);
+    expect(result.warnings).toEqual([]);
+  });
 
   it("falls back after a rate limit, records the model actually used and its cost", async () => {
     const openai = await connect("openai", "sk-openai-primary-1111");

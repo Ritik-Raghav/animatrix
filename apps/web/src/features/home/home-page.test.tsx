@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Toaster } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { renderWithApp } from "@/test/render";
+import { renderWithApp, mockFetchJson } from "@/test/render";
 import { HomePage } from "./home-page";
 import { SAMPLE_OVERVIEW, sampleStudioService } from "./sample-studio-service";
 
@@ -22,6 +22,7 @@ function renderHome() {
 }
 
 describe("Home", () => {
+  afterEach(() => vi.restoreAllMocks());
   it("asks for the next topic and lists what is waiting for the user", async () => {
     renderHome();
     expect(
@@ -81,7 +82,8 @@ describe("Home", () => {
     expect(field).toHaveFocus();
   });
 
-  it("says an AI provider is needed rather than pretending to draft", async () => {
+  it("F08-T04: points to Pitches settings when no model is selected", async () => {
+    mockFetchJson(409, {});
     renderHome();
     await userEvent.type(
       await screen.findByLabelText("Video topic"),
@@ -89,9 +91,9 @@ describe("Home", () => {
     );
     await userEvent.keyboard("{Control>}{Enter}{/Control}");
     await waitFor(() =>
-      expect(screen.getByText("Connect an AI provider to start drafting")).toBeInTheDocument(),
+      expect(screen.getByText("Choose a model for Pitches to start drafting")).toBeInTheDocument(),
     );
-    expect(screen.getByRole("button", { name: "Connect one" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "AI providers" })).toBeInTheDocument();
   });
 
   it("switches the composer to script mode", async () => {
@@ -156,8 +158,8 @@ describe("Home sample interactions", () => {
 });
 
 it("F28-T02: blocks repeat submissions and preserves the chosen format after failure", async () => {
-  const pending = Promise.withResolvers<{ projectId: string }>();
-  const start = vi.spyOn(sampleStudioService, "draft").mockReturnValue(pending.promise);
+  const pending = Promise.withResolvers<Response>();
+  const start = vi.spyOn(globalThis, "fetch").mockReturnValue(pending.promise);
   try {
     const user = userEvent.setup();
     renderHome();
@@ -169,7 +171,12 @@ it("F28-T02: blocks repeat submissions and preserves the chosen format after fai
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute("aria-busy", "true");
     expect(start).toHaveBeenCalledTimes(1);
-    expect(start).toHaveBeenCalledWith({ mode: "topic", format: "short", text: "A question" });
+    expect(start).toHaveBeenCalledWith(
+      "/api/v1/workspaces/current/sample-pitch",
+      expect.objectContaining({
+        body: JSON.stringify({ topic: "A question", format: "short", count: 3 }),
+      }),
+    );
     pending.reject(new Error("Offline"));
     await waitFor(() => expect(button).toBeEnabled());
     expect(field).toHaveValue("  A question  ");

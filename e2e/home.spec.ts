@@ -314,3 +314,119 @@ test("F28-T06: create a topic, edit its hook, remove and restore it", async ({ p
   );
   await expect(page.getByLabel("Video topic")).toBeFocused();
 });
+
+test("F08-T04: draft from a topic, compare the returned pitches and save a hook", async ({
+  page,
+}) => {
+  const topic = "Why do oceans glow at night?";
+  const jobId = crypto.randomUUID();
+  let submissions = 0;
+  let ready = false;
+  const pitches = ["A sea of stars", "Light as a warning", "The glow beneath a wave"].map(
+    (title) => ({
+      title,
+      hook: `What makes this possible? ${title}.`,
+      journey: ["A breaking wave", "A single cell", "A chemical reaction"],
+      surprises: ["Motion can trigger light"],
+      reveal: "The light comes from living cells.",
+    }),
+  );
+  await page.route("**/api/v1/workspaces/current/sample-pitch", (route) => {
+    submissions++;
+    expect(route.request().postDataJSON()).toEqual({
+      topic,
+      format: "short",
+      count: 3,
+      template: "diagram",
+    });
+    return route.fulfill({ status: 202, json: { jobId } });
+  });
+  await page.route("**/api/v1/jobs/" + jobId, (route) =>
+    route.fulfill({
+      json: {
+        id: jobId,
+        kind: "sample_pitch",
+        state: ready ? "succeeded" : "running",
+        createdAt: new Date().toISOString(),
+        startedAt: null,
+        finishedAt: null,
+        error: null,
+        result: ready
+          ? {
+              pitches,
+              provider: "ollama",
+              model: "granite4.2:3b",
+              requestedModel: "granite4.2:3b",
+              usage: { inputTokens: 200, outputTokens: 600 },
+              costMicros: 0,
+              durationMs: 2300,
+              repaired: false,
+              promptVersion: "pitches@1",
+              warnings: [],
+              attempts: [],
+            }
+          : null,
+      },
+    }),
+  );
+  await page.goto("/");
+  const input = page.getByLabel("Video topic");
+  await input.fill(topic);
+  await page.getByRole("button", { name: /^Format:/ }).click();
+  await page.getByRole("menuitemradio", { name: /Short, under/ }).click();
+  await page.getByRole("button", { name: /^Scene template/ }).click();
+  await page.getByRole("menuitemradio", { name: /Diagram build/ }).click();
+  await input.press("Control+Enter");
+  const draft = page.getByRole("region", { name: "Pitch drafts" });
+  await expect(draft.getByText(/Drafting/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Draft pitches" })).toBeDisabled();
+  await input.press("Control+Enter");
+  ready = true;
+  await draft.getByRole("button", { name: /Light as a warning/ }).click();
+  await expect(draft.getByText(pitches[1]!.hook)).toBeVisible();
+  await draft.getByRole("button", { name: "Add to Topic queue" }).click();
+  await draft.getByRole("link", { name: "View in Topic queue" }).click();
+  await expect(page.getByText(pitches[1]!.title, { exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(input).toHaveValue(topic);
+  await expect(draft.getByRole("group", { name: "Choose a pitch" })).toBeVisible();
+  expect(submissions).toBe(1);
+});
+
+test("F08-T01: a failed job keeps the topic available for a retry", async ({ page }) => {
+  const jobId = crypto.randomUUID();
+  await page.route("**/api/v1/workspaces/current/sample-pitch", (route) =>
+    route.fulfill({ status: 202, json: { jobId } }),
+  );
+  await page.route("**/api/v1/jobs/" + jobId, (route) =>
+    route.fulfill({
+      json: {
+        id: jobId,
+        kind: "sample_pitch",
+        state: "failed",
+        createdAt: new Date().toISOString(),
+        startedAt: null,
+        finishedAt: null,
+        result: null,
+        error: { code: "auth", message: "The provider rejected the API key." },
+      },
+    }),
+  );
+  await page.goto("/");
+  await page.getByLabel("Video topic").fill("Why do tides change?");
+  const submit = page.getByRole("button", { name: "Draft pitches" });
+  await submit.click();
+  await expect(page.getByText("The provider rejected the API key.")).toBeVisible();
+  await expect(page.getByLabel("Video topic")).toHaveValue("Why do tides change?");
+  await expect(submit).toBeEnabled();
+});
+
+test("F28-T02: break a pasted script into lines locally", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("radio", { name: "Script" }).click();
+  await page.getByLabel("Video script").fill("One wave breaks. Another follows.\nA third arrives.");
+  await page.getByRole("button", { name: "Break into lines" }).click();
+  await expect(page.getByRole("region", { name: "Script lines" }).getByRole("listitem")).toHaveText(
+    ["One wave breaks.", "Another follows.", "A third arrives."],
+  );
+});

@@ -35,7 +35,7 @@ describe("worker against real Redis", () => {
     const connection = new Redis(redisUrl, { maxRetriesPerRequest: null });
     const queue = new Queue("system", { connection, prefix: QUEUE_PREFIX });
     const events = new QueueEvents("system", {
-      connection: connection.duplicate(),
+      connection,
       prefix: QUEUE_PREFIX,
     });
     await events.waitUntilReady();

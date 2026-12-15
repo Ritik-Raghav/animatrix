@@ -1,0 +1,4 @@
+-- AlterTable
+ALTER TABLE "ModelCapability" ADD COLUMN     "jsonPasses" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN     "jsonTries" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN     "tokensPerSec" DOUBLE PRECISION;

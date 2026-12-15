@@ -33,7 +33,7 @@ export async function probeLocal(
       reachable: true,
       latencyMs: report.latencyMs,
       ...(report.version ? { version: report.version } : {}),
-      models: report.models.map((m) => ({ ...m, tiers: localTiers(m.paramsB) })),
+      models: report.models.map((m) => ({ ...m, tiers: localTiers(m.paramsB, m.id) })),
     };
   } catch (err) {
     return {

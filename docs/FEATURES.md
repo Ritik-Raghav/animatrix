@@ -169,7 +169,10 @@
 - Generation settings per stage: temperature, max output tokens (with safe bounds).
 - Local models: an "offline mode" badge; no data leaves the machine.
 
-**Two ways to connect (M2a, built)**
+**Connection options**
+
+- **Account sign-in** uses the command-line app installed on the same computer as the Animatrix API and worker. Sign in to [Claude Code](https://code.claude.com/docs/en/setup) with `claude auth login`, [Codex](https://developers.openai.com/codex/cli/) with `codex login`, or [Google Antigravity](https://antigravity.google/docs/install/?tab=cli) with `agy login`. Select **Check sign-ins**, **Connect**, then choose a model for each step. Checking sign-in sends no generation prompt. The model list shows supported choices, and actual access depends on the account.
+- The command runs locally and sends the prompt to the provider. Plan limits and any extra usage settings apply. Select **No fallback** to avoid using a paid API key after a limit or outage. Use the host development stack for this workflow. The Docker stack does not include desktop apps or account logins.
 
 - **Use an API key** for Claude, OpenAI or Gemini, or **run models on this computer** with Ollama or LM Studio. Both can be connected at once; each pipeline stage picks its own model, so a local model can write pitches while a cloud model writes the script.
 - **Finding local models:** the Animatrix server (which runs on the creator's computer in full mode) asks Ollama (`http://localhost:11434`) and LM Studio (`http://localhost:1234`) what is installed. Embedding models are hidden. Each model gets a tier from its size until the capability check has run. If neither is running, the page says how to start one and offers **Check again**.
@@ -178,11 +181,15 @@
 
 **Local model setup (M2b)**
 
+The recommendations table groups models by memory fit. Compare file size and memory side by side. Select a model name to expand its notes, stage suitability and technical details. Narrow screens move context and licence information into these details.
+
+Use **Check** beside an installed Ollama or LM Studio model to test its output format, long prompts and writing speed. **Run again** repeats the test. The result belongs to that runtime and model. Completion, failure and cancellation appear on AI providers, and the model choices refresh automatically.
+
 - **Hardware check:** the server reads graphics memory (`nvidia-smi`, `rocm-smi`, or `system_profiler` on macOS), RAM and free disk space. Inside Docker, or where the GPU can't be read, a short form asks for the graphics card instead.
 - **Recommendations:** a curated list of tested local models, each with download size, memory needed, licence and a quality tier per stage, sorted into _Runs well_ (fits in graphics memory), _Runs slowly_ (spills into RAM) and hidden when too large.
 - **Downloads in the app** through Ollama's pull API, with progress, Cancel and resume, after a free-space check. Animatrix never installs system software: if Ollama isn't installed, it links to the official installer for the operating system and offers **Check again**.
 - **After a download:** the capability check and a short speed test run automatically, and the result is shown in plain terms ("a full script takes about 4 minutes on this computer").
-- **Sharing the GPU:** a local model is unloaded before a voice or render job needs the graphics card.
+- The Ollama unload helper is ready for future voice and render jobs that need the graphics card.
 - In demo mode, local detection, hardware checks and downloads are hidden.
 
 **Rules**
@@ -213,10 +220,11 @@
 | F04-T14 | U     | Local discovery: Ollama and LM Studio model lists are parsed, embedding models are hidden, and each model is tiered by its parameter size    |
 | F04-T15 | I     | Neither local runtime is running → each reports unreachable with a start hint, and nothing is saved                                          |
 | F04-T16 | I     | Demo mode → local detection, hardware and download routes return 404                                                                         |
-| F04-T17 | U     | (M2b) Hardware fit: memory needed vs graphics memory and RAM gives _Runs well_, _Runs slowly_ or hidden                                      |
-| F04-T18 | I     | (M2b) A download streams progress, Cancel stops it, and too little free disk space refuses before it starts                                  |
-| F04-T19 | U     | (M2b) Before a voice or render job, a loaded local model is unloaded                                                                         |
+| F04-T17 | U     | Built. Graphics memory and RAM determine whether a model runs well, runs slowly or stays hidden.                                             |
+| F04-T18 | I     | Built. Downloads show progress and support cancellation. Insufficient free space blocks the download before it starts.                       |
+| F04-T19 | U     | Built and unit tested. The Ollama unload helper frees GPU memory. Voice and render jobs still need to call it when those queues ship.        |
 | F04-T20 | I     | A sample pitch runs through the `llm` queue and records a usage row with the model actually used and its cost                                |
+| F04-T21 | I, E  | Host account detection, keyless connections and model selection. Reject remote access, API credentials and unlisted CLI model names.         |
 
 ---
 
@@ -771,7 +779,7 @@
 
 ## F28: App shell: settings, themes, shortcuts, accessibility (P0)
 
-**Home frontend:** Home is one column: the composer, then Waiting for you, In production and the first three topics of Up next. Topic and script drafts are separate and held in memory across in-app navigation, including from the topic queue. The composer remembers each mode’s selection and scroll position. Script mode estimates narration time from whitespace-separated words at 150 words per minute until workspace pacing is available. The estimate does not block submission. Format and scene template are menus in the composer’s option row; a template can be attached or cleared there. Choosing a queued topic (on Home or on Topic queue) switches to Topic, focuses the composer and offers undo on replacement. Topic queue holds the full queue: add a title and optional hook, edit a topic, or remove it and use Undo to restore its position. Drag the frame with a mouse or touch, or use the arrow buttons. The blue line marks the drop position. Escape cancels a drag. Queue edits stay in local browser storage. Frames open project previews. Each frame shows the project’s status colour, current step and position in the 13-step pipeline. On narrow screens, swipe or use the reel controls. Inside a preview, use the previous and next buttons or the left and right arrow keys to compare projects, and undo a decision from the project’s recent activity. A review opened from a preview has a Back to preview action. Sample reviews show title and thumbnail options, Shorts scripts or a sound cue sheet. Decisions and queue order are stored in this browser. Waiting for you lists each pending action with the project and date, and offers undo for the latest decision. Script reviews include estimated narration times and cue sheets show timestamps. These previews do not run jobs, publish content or generate media. Draft submission still requires a provider.
+**Home frontend:** Home is one column: the composer, then Waiting for you, In production and the first three topics of Up next. Topic and script drafts are separate and held in memory across in-app navigation, including from the topic queue. The composer remembers each mode’s selection and scroll position. Script mode estimates narration time from whitespace-separated words at 150 words per minute until workspace pacing is available. The estimate does not block submission. Format and scene template are menus in the composer’s option row; a template can be attached or cleared there. Choosing a queued topic (on Home or on Topic queue) switches to Topic, focuses the composer and offers undo on replacement. Topic queue holds the full queue: add a title and optional hook, edit a topic, or remove it and use Undo to restore its position. Drag the frame with a mouse or touch, or use the arrow buttons. The blue line marks the drop position. Escape cancels a drag. Queue edits stay in local browser storage. Frames open project previews. Each frame shows the project’s status colour, current step and position in the 13-step pipeline. On narrow screens, swipe or use the reel controls. Inside a preview, use the previous and next buttons or the left and right arrow keys to compare projects, and undo a decision from the project’s recent activity. A review opened from a preview has a Back to preview action. Sample reviews show title and thumbnail options, Shorts scripts or a sound cue sheet. Decisions and queue order are stored in this browser. Waiting for you lists each pending action with the project and date, and offers undo for the latest decision. Script reviews include estimated narration times and cue sheets show timestamps. These previews do not run jobs, publish content or generate media. **Draft pitches** sends the topic (3–500 characters), format and optional scene template to the configured Pitches model. Home requests three ideas and displays each returned title, hook, journey, surprises and reveal. The latest job stays available during in-app navigation. **Add to Topic queue** saves only the selected title and hook in this browser. Project creation and research remain separate steps. **Break into lines** splits a pasted script locally at sentence and line boundaries without calling a provider.
 
 **Variations**
 

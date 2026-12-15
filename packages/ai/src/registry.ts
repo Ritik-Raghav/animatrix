@@ -1,4 +1,5 @@
 import { AI_STAGES, type AiStage, type ModelTier, type StepKind } from "@animatrix/shared";
+import { catalogueModel, classTiers } from "./local/catalogue";
 import type { LlmProviderId, Usage } from "./types";
 
 /**
@@ -53,14 +54,18 @@ export interface CloudModel {
 export interface ProviderEntry {
   id: LlmProviderId;
   label: string;
-  kind: "cloud" | "local";
+  kind: "cloud" | "local" | "cli";
   auth: "apiKey" | "none";
   /** Where to get a key, or how to install the runtime. */
   setupUrl: string;
   defaultBaseUrl?: string;
   defaultModel?: string;
-  /** Cloud models only; local models are discovered. */
-  models: Record<string, CloudModel>;
+  /** CLI aliases have plan-dependent limits and no API prices. */
+  models: Record<string, CloudModel | ReturnType<typeof cliModel>>;
+}
+
+function cliModel(label: string, tier: CloudModel["class"]) {
+  return { label, class: tier, price: null, contextWindow: null, maxOutput: null };
 }
 
 const MILLION = 1_000_000;
@@ -206,6 +211,44 @@ export const LLM_REGISTRY: Record<LlmProviderId, ProviderEntry> = {
     defaultBaseUrl: "http://localhost:1234",
     models: {},
   },
+  claudeCode: {
+    id: "claudeCode",
+    label: "Claude Code (local)",
+    kind: "cli",
+    auth: "none",
+    setupUrl: "https://code.claude.com/docs/en/setup",
+    defaultModel: "sonnet",
+    models: {
+      sonnet: cliModel("Claude Sonnet", "balanced"),
+      opus: cliModel("Claude Opus", "frontier"),
+      haiku: cliModel("Claude Haiku", "fast"),
+    },
+  },
+  codex: {
+    id: "codex",
+    label: "Codex (local)",
+    kind: "cli",
+    auth: "none",
+    setupUrl: "https://developers.openai.com/codex/cli/",
+    defaultModel: "default",
+    models: {
+      default: cliModel("Codex default", "balanced"),
+      "gpt-6.2-sol": cliModel("GPT-6.2 Sol", "frontier"),
+      "gpt-6.1-terra": cliModel("GPT-6.1 Terra", "balanced"),
+    },
+  },
+  antigravity: {
+    id: "antigravity",
+    label: "Google Antigravity (local)",
+    kind: "cli",
+    auth: "none",
+    setupUrl: "https://antigravity.google/docs/install/?tab=cli",
+    defaultModel: "gemini-4-hydrogen-medium",
+    models: {
+      "gemini-4-hydrogen-medium": cliModel("Gemini 4 Hydrogen", "balanced"),
+      default: cliModel("Antigravity default", "balanced"),
+    },
+  },
 };
 
 /** Local models below this size are marked "may give weaker results" everywhere. */
@@ -216,17 +259,28 @@ export function isCloudModelAllowed(provider: LlmProviderId, model: string): boo
 }
 
 export function cloudModel(provider: LlmProviderId, model: string): CloudModel | undefined {
-  return isCloudModelAllowed(provider, model) ? LLM_REGISTRY[provider].models[model] : undefined;
+  const entry = isCloudModelAllowed(provider, model)
+    ? LLM_REGISTRY[provider].models[model]
+    : undefined;
+  return entry?.price ? entry : undefined;
 }
 
 /**
- * A local model's tier per stage, from its size, until the capability check (M2b) replaces it.
- * Unknown sizes are treated like a mid-sized model.
+ * A local model's tier per stage: from the catalogue when it's a recommended model, otherwise
+ * from its size. Unknown sizes are treated like a mid-sized model. A failed capability check
+ * overrides both (`withCapability`).
  */
-export function localTiers(paramsB: number | undefined): StageTiers {
+export function localTiers(paramsB: number | undefined, id?: string): StageTiers {
+  const listed = id ? catalogueModel(id) : undefined;
+  if (listed) return classTiers(listed.class);
   if (paramsB !== undefined && paramsB < LOCAL_MIN_PARAMS_B) return tiers("weak", "weak");
-  if (paramsB !== undefined && paramsB >= 30) return tiers("supported", "supported");
+  if (paramsB !== undefined && paramsB >= 20) return tiers("supported", "supported");
   return tiers("supported", "weak");
+}
+
+/** A model that failed its capability check may give weaker results at every step. */
+export function withCapability(base: StageTiers, verdict: "ok" | "weak" | undefined): StageTiers {
+  return verdict === "weak" ? tiers("weak", "weak") : base;
 }
 
 export function modelTiers(
@@ -234,9 +288,9 @@ export function modelTiers(
   model: string,
   paramsB?: number,
 ): StageTiers | undefined {
-  if (LLM_REGISTRY[provider].kind === "local") return localTiers(paramsB);
-  const entry = cloudModel(provider, model);
-  return entry && CLASS_TIERS[entry.class];
+  if (LLM_REGISTRY[provider].kind === "local") return localTiers(paramsB, model);
+  if (!isCloudModelAllowed(provider, model)) return undefined;
+  return CLASS_TIERS[LLM_REGISTRY[provider].models[model]!.class];
 }
 
 /** Parses Ollama's and LM Studio's size labels ("8.0B", "70B", "500M", "8x7B"). */

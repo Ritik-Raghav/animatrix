@@ -1,3 +1,4 @@
+import type { SamplePitchBody } from "@animatrix/shared";
 import type { TextRequest } from "../types";
 import { asData } from "./untrusted";
 
@@ -8,6 +9,7 @@ export interface PitchesPromptInput {
   topic: string;
   format: "explainer" | "short";
   count: number;
+  template?: SamplePitchBody["template"];
   /** Workspace house rules and lessons (F22-T03); empty until workspaces have profiles. */
   houseRules?: string[];
 }
@@ -27,13 +29,25 @@ const FORMAT: Record<PitchesPromptInput["format"], string> = {
   short: "a vertical Short under 60 seconds, so keep the journey to 3 quick stops",
 };
 
+const SCENE: Record<NonNullable<SamplePitchBody["template"]>, string> = {
+  zoom: "a continuous zoom between scales",
+  counter: "a numerical counter",
+  globe: "a dive from a globe into a location",
+  walk: "a character walking through the scene",
+  compare: "a side-by-side comparison",
+  diagram: "a diagram built one piece at a time",
+};
+
 /** The pitches step (step 0): the creator's topic in, `count` pitches out. */
 export function pitchesPrompt(input: PitchesPromptInput): Pick<TextRequest, "system" | "messages"> {
   const rules = input.houseRules?.length
     ? `\n\nHouse rules for this channel:\n${input.houseRules.map((r) => `- ${r}`).join("\n")}`
     : "";
   return {
-    system: SYSTEM + rules,
+    system:
+      SYSTEM +
+      rules +
+      (input.template ? `\nPlan one stop in each journey around ${SCENE[input.template]}.` : ""),
     messages: [
       {
         role: "user",

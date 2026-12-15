@@ -18,6 +18,7 @@ import { Chip } from "@/components/ui/chip";
 import { cn } from "@/lib/cn";
 import { keys, useSaveStages } from "../api";
 import { connectionName, modelLabel, STAGE_LABEL, TIER } from "../format";
+import { Notice } from "./notice";
 import { SectionHeading } from "./section-heading";
 
 interface Option {
@@ -45,12 +46,14 @@ function choices(
   return providers.map((row) => {
     const entry = registry.providers.find((p) => p.id === row.provider)!;
     const models =
-      entry.kind === "cloud"
+      entry.kind !== "local"
         ? entry.models.map((m) => ({ id: m.id, label: m.label, tiers: m.tiers }))
         : // A custom address only knows what its last test found; the default one is probed.
           (
+            (row.baseUrl
+              ? undefined
+              : runtimes?.find((r) => r.provider === row.provider)?.models) ??
             tested.get(row.id)?.models ??
-            (row.baseUrl ? [] : runtimes?.find((r) => r.provider === row.provider)?.models) ??
             []
           ).map((m) => ({ id: m.id, label: m.id, tiers: m.tiers }));
     return {
@@ -125,11 +128,14 @@ export function StageModels({
   providers,
   runtimes,
   stages,
+  onConnect,
 }: {
   registry: Registry;
   providers: ProviderView[];
   runtimes: LocalRuntime[] | undefined;
   stages: StageModelsData["stages"];
+  /** Switches to the Connections tab. */
+  onConnect: () => void;
 }) {
   const save = useSaveStages();
   // Connection tests land in the query cache; subscribe so new models appear at once.
@@ -167,7 +173,8 @@ export function StageModels({
     // A cloud provider's default model first (a rejected key doesn't count), then a local model.
     for (const row of providers) {
       const entry = registry.providers.find((p) => p.id === row.provider);
-      if (entry?.kind !== "cloud" || !entry.defaultModel || row.status === "invalid") continue;
+      if (!entry || entry.kind === "local" || !entry.defaultModel || row.status === "invalid")
+        continue;
       return {
         providerId: row.id,
         model: entry.defaultModel,
@@ -183,48 +190,65 @@ export function StageModels({
       <SectionHeading
         id={headId}
         description="Each step uses its own model. If the first one is busy or down, the fallback answers instead."
-        aside={
-          suggestion &&
-          empty.length > 0 && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-text pointer-coarse:h-11"
-              disabled={save.isPending}
-              onClick={() =>
-                save.mutate(
-                  {
-                    stages: Object.fromEntries(
-                      empty.map((s) => [
-                        s,
-                        [{ providerId: suggestion.providerId, model: suggestion.model }],
-                      ]),
-                    ),
-                  },
-                  {
-                    onSuccess: () =>
-                      toast.success(
-                        `${suggestion.label} set for ${empty.length} ${empty.length === 1 ? "step" : "steps"}`,
-                      ),
-                    onError: (err) =>
-                      toast.error("Steps weren't saved", { description: err.message }),
-                  },
-                )
-              }
-            >
-              Use {suggestion.label} for empty steps
-            </Button>
-          )
-        }
       >
         Model for each step
       </SectionHeading>
 
       {providers.length === 0 ? (
-        <p className="border-t border-rule py-4 text-14 text-text-2">
-          Connect a provider above, then choose which model writes each step.
-        </p>
+        <Notice
+          action={
+            <Button size="sm" className="pointer-coarse:h-11" onClick={onConnect}>
+              Go to Connections
+            </Button>
+          }
+        >
+          Connect an account, an API key or a local model first. Then choose which model writes each
+          step.
+        </Notice>
       ) : (
+        empty.length > 0 && (
+          <Notice
+            className="mb-4"
+            action={
+              suggestion && (
+                <Button
+                  size="sm"
+                  className="pointer-coarse:h-11"
+                  disabled={save.isPending}
+                  onClick={() =>
+                    save.mutate(
+                      {
+                        stages: Object.fromEntries(
+                          empty.map((s) => [
+                            s,
+                            [{ providerId: suggestion.providerId, model: suggestion.model }],
+                          ]),
+                        ),
+                      },
+                      {
+                        onSuccess: () =>
+                          toast.success(
+                            `${suggestion.label} set for ${empty.length} ${empty.length === 1 ? "step" : "steps"}`,
+                          ),
+                        onError: (err) =>
+                          toast.error("Steps weren't saved", { description: err.message }),
+                      },
+                    )
+                  }
+                >
+                  Use {suggestion.label} for empty steps
+                </Button>
+              )
+            }
+          >
+            {empty.length === AI_STAGES.length
+              ? "No step has a model yet."
+              : `${empty.length} of ${AI_STAGES.length} steps have no model yet: ${empty.map((s) => STAGE_LABEL[s]).join(", ")}.`}
+          </Notice>
+        )
+      )}
+
+      {providers.length > 0 && (
         <div role="table" aria-label="Model for each step" className="border-t border-rule">
           <div
             role="row"
@@ -287,7 +311,9 @@ export function StageModels({
                   {tier ? (
                     <Chip tone={TIER[tier].tone}>{TIER[tier].label}</Chip>
                   ) : (
-                    <span className="text-13 text-text-2">{primary ? "Unknown" : "Not set"}</span>
+                    <span className={cn("text-13 text-text-2", !primary && "max-md:hidden")}>
+                      {primary ? "Unknown" : "Not set"}
+                    </span>
                   )}
                 </span>
               </div>

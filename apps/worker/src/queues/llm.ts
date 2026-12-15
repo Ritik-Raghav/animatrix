@@ -26,10 +26,13 @@ import {
 } from "@animatrix/shared";
 import { UnrecoverableError, type Job } from "bullmq";
 import type { Logger } from "pino";
+import { checkInstalledModel, pullModel } from "./local";
 
 export interface LlmProcessorDeps extends CredentialDeps {
   db: Database;
   logger: Logger;
+  /** Progress write interval for downloads and checks (tests shorten it). */
+  tickMs?: number;
 }
 
 class JobFailure extends Error {
@@ -43,7 +46,7 @@ const LOCAL_MAX_OUTPUT = 3_000;
 
 async function samplePitch(
   deps: LlmProcessorDeps,
-  data: LlmJobData,
+  data: Extract<LlmJobData, { kind: "sample_pitch" }>,
   signal: AbortSignal,
 ): Promise<SamplePitchResult> {
   const settings = await deps.db.stageModelSetting.findMany({
@@ -54,13 +57,25 @@ async function samplePitch(
   if (!settings.length) {
     throw new JobFailure({ code: "no_model", message: "No model is chosen for Pitches." });
   }
+  if (
+    !data.allowCli &&
+    settings.some(
+      (s) => LLM_REGISTRY[s.providerCredential.provider as LlmProviderId]?.kind === "cli",
+    )
+  ) {
+    throw new JobFailure({
+      code: "cli",
+      message: "The Pitches connection changed. Start again on the host computer.",
+    });
+  }
   const chain: ChainLink[] = settings.map((s) => ({
     provider: s.providerCredential.provider as LlmProviderId,
     model: s.model,
     adapter: adapterForCredential(s.providerCredential, deps),
   }));
 
-  const prompt = pitchesPrompt({ topic: data.input.topic, format: data.input.format, count: 1 });
+  const count = data.input.count ?? 1;
+  const prompt = pitchesPrompt({ ...data.input, count });
   const started = performance.now();
   const { result, link, attempts } = await runWithFallback(
     chain,
@@ -91,7 +106,7 @@ async function samplePitch(
     durationMs: Math.round(performance.now() - started),
     repaired: result.repaired,
     promptVersion: PITCHES_PROMPT_VERSION,
-    warnings: pitchProblems(result.data, 1),
+    warnings: pitchProblems(result.data, count),
   };
 }
 
@@ -117,7 +132,7 @@ export function describeFailure(err: unknown): JobError {
     return {
       code: err.code,
       message:
-        err.code === "auth"
+        err.code === "auth" && !(err.provider && LLM_REGISTRY[err.provider].kind === "cli")
           ? "The provider rejected the API key. Check it on the AI providers page."
           : err.message,
       ...(err instanceof ProviderUnavailable && err.hint ? { hint: err.hint } : {}),
@@ -129,8 +144,22 @@ export function describeFailure(err: unknown): JobError {
 /** Jobs on the `llm` queue (ARCHITECTURE.md section 7.4). */
 export const createLlmProcessor =
   (deps: LlmProcessorDeps) =>
-  async (job: Job<unknown>, _token?: string, signal?: AbortSignal): Promise<SamplePitchResult> => {
+  async (
+    job: Job<unknown>,
+    _token?: string,
+    signal?: AbortSignal,
+  ): Promise<SamplePitchResult | null> => {
     const data = llmJobDataSchema.parse(job.data);
+    if (data.kind === "pull_model" || data.kind === "check_model") {
+      try {
+        await (data.kind === "pull_model"
+          ? pullModel(deps, data)
+          : checkInstalledModel(deps, data));
+        return null;
+      } catch (err) {
+        throw new UnrecoverableError(err instanceof Error ? err.message : "The job failed.");
+      }
+    }
     const { db } = deps;
     await db.job.update({
       where: { id: data.jobId },

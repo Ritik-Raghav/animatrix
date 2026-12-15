@@ -6,7 +6,21 @@ import { pitchSetSchema } from "./artefacts";
  * app parses. Provider and model *data* (the allowlist, prices) lives in `@animatrix/ai`.
  */
 
-export const LLM_PROVIDERS = ["anthropic", "openai", "gemini", "ollama", "lmstudio"] as const;
+export const CLI_PROVIDERS = ["claudeCode", "codex", "antigravity"] as const;
+export type CliProvider = (typeof CLI_PROVIDERS)[number];
+export const cliStatusSchema = z.object({
+  providers: z.array(
+    z.object({ provider: z.enum(CLI_PROVIDERS), ready: z.boolean(), detail: z.string() }),
+  ),
+});
+export const LLM_PROVIDERS = [
+  "anthropic",
+  "openai",
+  "gemini",
+  "ollama",
+  "lmstudio",
+  ...CLI_PROVIDERS,
+] as const;
 export type LlmProviderId = (typeof LLM_PROVIDERS)[number];
 export const LOCAL_PROVIDERS = ["ollama", "lmstudio"] as const;
 
@@ -51,7 +65,7 @@ export const registrySchema = z.object({
     z.object({
       id: providerId,
       label: z.string(),
-      kind: z.enum(["cloud", "local"]),
+      kind: z.enum(["cloud", "local", "cli"]),
       auth: z.enum(["apiKey", "none"]),
       setupUrl: z.string(),
       defaultBaseUrl: z.string().nullable(),
@@ -60,9 +74,9 @@ export const registrySchema = z.object({
         z.object({
           id: z.string(),
           label: z.string(),
-          contextWindow: z.number(),
-          maxOutput: z.number(),
-          price: z.object({ input: z.number(), output: z.number() }),
+          contextWindow: z.number().nullable(),
+          maxOutput: z.number().nullable(),
+          price: z.object({ input: z.number(), output: z.number() }).nullable(),
           tiers: stageTiers,
         }),
       ),
@@ -179,6 +193,8 @@ export type PutStageModelsBody = z.infer<typeof putStageModelsBodySchema>;
 // ─── Sample pitch (the end-to-end check for M2a) ────────────────────────────
 
 export const samplePitchBodySchema = z.object({
+  count: z.literal([1, 3]).optional(),
+  template: z.enum(["zoom", "counter", "globe", "walk", "compare", "diagram"]).optional(),
   topic: z.string().trim().min(3, "Describe the topic first.").max(500),
   format: z.enum(["explainer", "short"]).default("explainer"),
 });
@@ -232,13 +248,126 @@ export type JobView = z.infer<typeof jobViewSchema>;
 export const workspaceViewSchema = z.object({ id: z.uuid(), name: z.string() });
 export type WorkspaceView = z.infer<typeof workspaceViewSchema>;
 
+// ─── Local model setup (M2b) ────────────────────────────────────────────────
+
+export const gpuSchema = z.object({
+  vendor: z.enum(["nvidia", "amd", "apple", "manual"]),
+  name: z.string(),
+  vramMb: z.number(),
+  unified: z.boolean(),
+});
+
+export const hardwareViewSchema = z.object({
+  gpu: gpuSchema.nullable(),
+  ramMb: z.number(),
+  freeDiskMb: z.number().nullable(),
+  /** detected: read from the machine; manual: chosen by the creator; none: couldn't be read. */
+  source: z.enum(["detected", "manual", "none"]),
+});
+export type HardwareView = z.infer<typeof hardwareViewSchema>;
+
+export const putHardwareBodySchema = z.union([
+  z.object({
+    vramGb: z.number().min(0).max(512),
+    unified: z.boolean().default(false),
+  }),
+  z.object({ clear: z.literal(true) }),
+]);
+export type PutHardwareBody = z.infer<typeof putHardwareBodySchema>;
+
+export const capabilityViewSchema = z.object({
+  provider: z.enum(LOCAL_PROVIDERS),
+  model: z.string(),
+  jsonPasses: z.number(),
+  jsonTries: z.number(),
+  contextOk: z.boolean(),
+  tokensPerSec: z.number().nullable(),
+  verdict: z.enum(["ok", "weak"]),
+  checkedAt: z.iso.datetime(),
+});
+export type CapabilityView = z.infer<typeof capabilityViewSchema>;
+
+/** A download or check job's live state, kept in the job's result while it runs. */
+export const localJobProgressSchema = z.object({
+  provider: z.enum(LOCAL_PROVIDERS).default("ollama"),
+  model: z.string(),
+  phase: z.enum(["queued", "downloading", "checking", "done", "cancelled"]),
+  status: z.string().default(""),
+  completed: z.number().default(0),
+  total: z.number().default(0),
+  capability: capabilityViewSchema.nullable().default(null),
+  /** When the download finished but the check couldn't run. */
+  checkError: z.string().optional(),
+});
+export type LocalJobProgress = z.infer<typeof localJobProgressSchema>;
+
+export const localModelViewSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  paramsB: z.number(),
+  activeB: z.number().optional(),
+  downloadGb: z.number(),
+  contextK: z.number(),
+  licence: z.string().nullable(),
+  libraryUrl: z.string(),
+  notes: z.string(),
+  needGb: z.number(),
+  fit: z.enum(["well", "slow", "too_large"]),
+  tiers: stageTiers,
+  installed: z.boolean(),
+  capability: capabilityViewSchema.nullable(),
+  /** The running download or check, if any. */
+  job: z.object({ id: z.string(), kind: z.string(), progress: localJobProgressSchema }).nullable(),
+});
+export type LocalModelView = z.infer<typeof localModelViewSchema>;
+
+export const localSetupSchema = z.object({
+  hardware: hardwareViewSchema,
+  ollama: z.object({
+    reachable: z.boolean(),
+    baseUrl: z.string(),
+    version: z.string().optional(),
+    hint: z.string().optional(),
+  }),
+  catalogueChecked: z.string(),
+  models: z.array(localModelViewSchema),
+  /** Check results for every installed local model, recommended or not. */
+  capabilities: z.array(capabilityViewSchema),
+  /** Checks outside the Ollama catalogue, including all LM Studio checks. */
+  checks: z.array(
+    z.object({
+      id: z.string(),
+      provider: z.enum(LOCAL_PROVIDERS),
+      progress: localJobProgressSchema,
+    }),
+  ),
+});
+export type LocalSetup = z.infer<typeof localSetupSchema>;
+
+export const startDownloadBodySchema = z.object({ model: z.string().trim().min(1).max(200) });
+export const startCheckBodySchema = z.object({
+  provider: z.enum(LOCAL_PROVIDERS),
+  model: z.string().trim().min(1).max(200),
+});
+
 // ─── The llm queue ──────────────────────────────────────────────────────────
 
-export const llmJobDataSchema = z.object({
-  kind: z.literal("sample_pitch"),
+const jobIds = { jobId: z.uuid(), workspaceId: z.uuid() };
+
+export const llmJobDataSchema = z.discriminatedUnion("kind", [
   /** Same id as the `Job` row and the BullMQ job. */
-  jobId: z.uuid(),
-  workspaceId: z.uuid(),
-  input: samplePitchBodySchema,
-});
+  z.object({
+    kind: z.literal("sample_pitch"),
+    ...jobIds,
+    input: samplePitchBodySchema,
+    allowCli: z.literal(true).optional(),
+  }),
+  z.object({ kind: z.literal("pull_model"), ...jobIds, model: z.string() }),
+  z.object({
+    kind: z.literal("check_model"),
+    ...jobIds,
+    provider: z.enum(LOCAL_PROVIDERS),
+    model: z.string(),
+  }),
+]);
 export type LlmJobData = z.infer<typeof llmJobDataSchema>;

@@ -18,6 +18,8 @@ export interface LlmWorkerDeps {
   localUrls: { ollama: string; lmstudio: string };
   createAdapter?: AdapterFactory;
   fetch?: typeof fetch;
+  /** Progress write interval for downloads and checks (tests shorten it). */
+  tickMs?: number;
 }
 
 export interface StartWorkerOptions {
@@ -70,7 +72,7 @@ export async function startWorker({
     consume(
       "llm",
       new Worker("llm", createLlmProcessor({ ...llm, logger }), {
-        connection: connection.duplicate(),
+        connection,
         prefix: QUEUE_PREFIX,
         concurrency: 8,
       }),

@@ -1,16 +1,18 @@
 import {
+  CLI_PROVIDERS,
   samplePitchResultSchema,
   type JobView,
   type Registry,
+  type Pitch,
   type SamplePitchResult,
   type StageLink,
 } from "@animatrix/shared";
-import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { PenLine } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
-import { jobQuery, useSamplePitch } from "../api";
+import { usePitchJob } from "../use-pitch-job";
 import { formatCost, formatDuration, modelLabel } from "../format";
 import { field } from "./add-key-dialog";
 import { SectionHeading } from "./section-heading";
@@ -37,12 +39,11 @@ function Elapsed({ since }: { since: string }) {
 export function SamplePitch({ registry, chain }: { registry: Registry; chain: StageLink[] }) {
   const [topic, setTopic] = useState("");
   const [format, setFormat] = useState<"explainer" | "short">("explainer");
-  const [jobId, setJobId] = useState<string | null>(null);
+
   const [invalid, setInvalid] = useState(false);
-  const start = useSamplePitch();
-  const job = useQuery({ ...jobQuery(jobId ?? "none"), enabled: jobId !== null });
+  const draft = usePitchJob("providers");
   const ids = { topic: useId(), error: useId(), heading: useId() };
-  const running = start.isPending || job.data?.state === "queued" || job.data?.state === "running";
+  const { running } = draft;
   const primary = chain[0];
 
   function submit() {
@@ -51,7 +52,7 @@ export function SamplePitch({ registry, chain }: { registry: Registry; chain: St
       return;
     }
     setInvalid(false);
-    start.mutate({ topic: topic.trim(), format }, { onSuccess: ({ jobId: id }) => setJobId(id) });
+    draft.submit({ topic: topic.trim(), format });
   }
 
   return (
@@ -88,7 +89,7 @@ export function SamplePitch({ registry, chain }: { registry: Registry; chain: St
             placeholder="Why is the sky dark at night?"
             aria-invalid={invalid || undefined}
             aria-describedby={invalid ? ids.error : undefined}
-            disabled={!primary}
+            disabled={!primary || running}
             className={field + " h-10 text-14 disabled:opacity-45 pointer-coarse:h-11"}
           />
           {invalid && (
@@ -110,7 +111,7 @@ export function SamplePitch({ registry, chain }: { registry: Registry; chain: St
           variant="primary"
           icon={<PenLine />}
           loading={running}
-          disabled={!primary}
+          disabled={!primary || running}
           className="h-10 pointer-coarse:h-11"
         >
           {running ? "Drafting" : "Draft a pitch"}
@@ -118,18 +119,49 @@ export function SamplePitch({ registry, chain }: { registry: Registry; chain: St
       </form>
 
       <div aria-live="polite" className="mt-4">
-        {start.isError && (
+        {draft.error && (
           <p role="alert" className="text-14 text-red">
-            {start.error.message}
+            {draft.error.message}
           </p>
         )}
-        {job.data && <JobOutcome registry={registry} job={job.data} />}
+        <PitchOutcome registry={registry} draft={draft} />
       </div>
     </section>
   );
 }
 
-function JobOutcome({ registry, job }: { registry: Registry; job: JobView }) {
+type PitchAction = (pitch: Pitch) => ReactNode;
+
+export function PitchOutcome({
+  registry,
+  draft,
+  action,
+}: {
+  registry?: Registry;
+  draft: ReturnType<typeof usePitchJob>;
+  action?: PitchAction;
+}) {
+  if (draft.submitting) return <p className="text-13 text-text-2">Sending topic…</p>;
+  if (!draft.run) return null;
+  const { job } = draft;
+  if (job.isError)
+    return (
+      <div role="alert" className="flex flex-wrap items-center gap-3 text-14">
+        <span>Couldn't load the draft. {job.error.message}</span>
+        <Button size="sm" loading={job.isFetching} onClick={() => void job.refetch()}>
+          Check status
+        </Button>
+      </div>
+    );
+  if (!job.data) return <p className="text-13 text-text-2">Waiting for job status…</p>;
+  return <JobOutcome key={job.data.id} registry={registry} job={job.data} action={action} />;
+}
+
+interface OutcomeProps {
+  registry: Registry | undefined;
+  action: PitchAction | undefined;
+}
+function JobOutcome({ registry, job, action }: OutcomeProps & { job: JobView }) {
   if (job.state === "queued" || job.state === "running") {
     return (
       <p className="text-13 text-text-2">
@@ -156,17 +188,50 @@ function JobOutcome({ registry, job }: { registry: Registry; job: JobView }) {
     );
   }
   const parsed = samplePitchResultSchema.safeParse(job.result);
-  if (!parsed.success) return <p className="text-14 text-red">The result couldn't be read.</p>;
-  return <PitchCard registry={registry} result={parsed.data} />;
+  if (!parsed.success || !parsed.data.pitches.length)
+    return (
+      <p role="alert" className="text-14 text-red">
+        The model returned no readable pitches. Try drafting again or choose another model.
+      </p>
+    );
+  return <PitchCard registry={registry} result={parsed.data} action={action} />;
 }
 
-function PitchCard({ registry, result }: { registry: Registry; result: SamplePitchResult }) {
-  const pitch = result.pitches[0];
+function PitchCard({ registry, result, action }: OutcomeProps & { result: SamplePitchResult }) {
+  const [selected, select] = useState(0);
+  const pitch = result.pitches[selected];
   if (!pitch) return null;
+  const cli = CLI_PROVIDERS.some((p) => p === result.provider);
   const used = modelLabel(registry, result.provider, result.model);
+  const source = (
+    { claudeCode: "Claude Code", codex: "Codex", antigravity: "Antigravity" } as Record<
+      string,
+      string
+    >
+  )[result.provider];
   const tokens = result.usage.inputTokens + result.usage.outputTokens;
   return (
-    <article className="grid gap-4 rounded-control border border-rule bg-panel p-5 sm:p-6">
+    <article className="grid min-w-0 gap-4 wrap-anywhere rounded-control border border-rule bg-panel p-4 sm:p-6">
+      {result.pitches.length > 1 && (
+        <div
+          role="group"
+          aria-label="Choose a pitch"
+          className="grid divide-y divide-rule border-y border-rule"
+        >
+          {result.pitches.map((item, index) => (
+            <button
+              type="button"
+              key={index}
+              aria-pressed={selected === index}
+              onClick={() => select(index)}
+              className="flex min-h-11 items-center gap-3 px-2 py-2 text-left text-14 text-text-2 hover:text-text aria-pressed:bg-blue-wash aria-pressed:text-blue"
+            >
+              <span className="tabular-nums">{index + 1}</span>
+              <span className="font-medium">{item.title}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="grid gap-2">
         <h3 className="type-heading text-balance">{pitch.title}</h3>
         <p className="max-w-[64ch] text-16 text-text">{pitch.hook}</p>
@@ -193,6 +258,7 @@ function PitchCard({ registry, result }: { registry: Registry; result: SamplePit
         <h4 className="type-label text-text-2">Reveal</h4>
         <p className="mt-1 max-w-[64ch] text-14">{pitch.reveal}</p>
       </div>
+      {action?.(pitch)}
       {result.warnings.length > 0 && (
         <ul className="grid gap-0.5 border-l-2 border-amber pl-3 text-13 text-text-2">
           {result.warnings.map((w) => (
@@ -203,7 +269,7 @@ function PitchCard({ registry, result }: { registry: Registry; result: SamplePit
       <dl className="flex flex-wrap gap-x-6 gap-y-1 border-t border-rule pt-3 text-13 text-text-2">
         <div className="flex gap-1.5">
           <dt className="sr-only">Model</dt>
-          <dd className="text-text">{used}</dd>
+          <dd className="text-text">{source ? `${source} / ${used}` : used}</dd>
         </div>
         <div className="flex gap-1.5">
           <dt>Time</dt>
@@ -214,8 +280,8 @@ function PitchCard({ registry, result }: { registry: Registry; result: SamplePit
           <dd className="tabular-nums">{tokens.toLocaleString("en-GB")}</dd>
         </div>
         <div className="flex gap-1.5">
-          <dt>Cost</dt>
-          <dd className="tabular-nums">{formatCost(result.costMicros)}</dd>
+          <dt>{cli ? "Usage" : "Cost"}</dt>
+          <dd className="tabular-nums">{cli ? "Account plan" : formatCost(result.costMicros)}</dd>
         </div>
       </dl>
       {result.attempts.length > 0 && (

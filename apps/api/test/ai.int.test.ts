@@ -117,7 +117,46 @@ describe("AI providers API against real Postgres (F04)", () => {
       "gemini",
       "ollama",
       "lmstudio",
+      "claudeCode",
+      "codex",
+      "antigravity",
     ]);
+  });
+
+  it("F04-T21: host-only CLI accounts need no secrets and allow only listed models", async () => {
+    const server = app({}, { keyring: null });
+    await request(server).get(`${W}/cli`).set("Host", "example.org").expect(404);
+    await request(server).get(`${W}/cli`).set("Origin", "https://example.org").expect(404);
+    const status = await request(server).get(`${W}/cli`).expect(200);
+    expect(status.body.providers).toHaveLength(3);
+    await request(server)
+      .post(`${W}/providers`)
+      .send({ provider: "codex", apiKey: SECRET })
+      .expect(422);
+    await request(server)
+      .post(`${W}/providers`)
+      .send({ provider: "antigravity", baseUrl: "http://localhost" })
+      .expect(422);
+    const added = await request(server)
+      .post(`${W}/providers`)
+      .send({ provider: "claudeCode" })
+      .expect(201);
+    const { id } = providerViewSchema.parse(added.body);
+    await request(server).post(`/api/v1/providers/${id}/test`).expect(200);
+    expect(seenKeys.every((k) => k === undefined)).toBe(true);
+    const choose = (model: string) =>
+      request(server)
+        .put(`${W}/stage-models`)
+        .send({ stages: { pitches: [{ providerId: id, model }] } });
+    await choose("--help").expect(422);
+    await choose("sonnet").expect(200);
+    await request(server)
+      .post(`${W}/sample-pitch`)
+      .set("Host", "example.org")
+      .send({ topic: "Tides" })
+      .expect(404);
+    await request(server).post(`${W}/sample-pitch`).send({ topic: "Tides" }).expect(202);
+    expect(enqueued).toMatchObject([{ allowCli: true }]);
   });
 
   it("stores a key encrypted and never returns or logs it (F04-T05)", async () => {

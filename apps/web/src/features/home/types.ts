@@ -70,10 +70,3 @@ export interface StudioOverview {
 
 export type ComposerMode = "topic" | "script";
 export type VideoFormat = "explainer" | "short";
-
-export interface DraftRequest {
-  mode: ComposerMode;
-  format: VideoFormat;
-  text: string;
-  template?: SceneTemplate["id"];
-}
