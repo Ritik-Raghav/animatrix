@@ -17,11 +17,11 @@ function Overlay() {
 export function DialogContent({ className, children, ...props }: ComponentProps<typeof D.Content>) {
   return (
     <D.Portal>
-      <Overlay />
+      <D.Overlay className="fixed inset-0 z-50 bg-scrim data-[state=open]:animate-[fade-in_var(--dur-base)_var(--ease-out)] data-[state=closed]:animate-[fade-out_var(--dur-fast)_var(--ease-out)_forwards]" />
       <D.Content
         className={cn(
-          "fixed left-1/2 top-[14vh] z-50 w-[calc(100vw-2rem)] max-w-xl -translate-x-1/2 overflow-hidden rounded-float border border-rule-strong bg-panel text-text shadow-float",
-          "data-[state=open]:animate-[dialog-in_var(--dur-base)_var(--ease-out)]",
+          "fixed inset-x-0 top-[14vh] mx-auto z-50 w-[calc(100vw-2rem)] max-w-xl overflow-hidden rounded-float border border-rule-strong bg-panel text-text shadow-float",
+          "data-[state=open]:animate-[dialog-in_var(--dur-base)_var(--ease-out)] data-[state=closed]:animate-[dialog-out_var(--dur-fast)_var(--ease-out)_forwards]",
           className,
         )}
         {...props}
