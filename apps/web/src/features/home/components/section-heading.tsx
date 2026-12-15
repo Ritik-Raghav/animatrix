@@ -10,8 +10,8 @@ export function SectionHeading({
   aside?: ReactNode;
 }) {
   return (
-    <div className="mb-4 flex items-baseline justify-between gap-4">
-      <h2 id={id} className="type-heading">
+    <div className="mb-3 flex min-h-8 items-center justify-between gap-4">
+      <h2 id={id} className="text-16 font-semibold leading-6">
         {children}
       </h2>
       {aside && <div className="text-13 text-text-2">{aside}</div>}

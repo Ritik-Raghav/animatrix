@@ -1,10 +1,16 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Toaster } from "sonner";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderWithApp } from "@/test/render";
 import { HomePage } from "./home-page";
-import { SAMPLE_OVERVIEW } from "./sample-studio-service";
+import { SAMPLE_OVERVIEW, sampleStudioService } from "./sample-studio-service";
+
+async function chooseFormat(user: ReturnType<typeof userEvent.setup>, name: RegExp) {
+  (await screen.findByRole("button", { name: /^Format:/ })).focus();
+  await user.keyboard("{Enter}");
+  await user.click(await screen.findByRole("menuitemradio", { name }));
+}
 
 function renderHome() {
   return renderWithApp(
@@ -25,7 +31,7 @@ describe("Home", () => {
     expect(within(waiting).getAllByRole("listitem")).toHaveLength(
       SAMPLE_OVERVIEW.checkpoints.length,
     );
-    expect(within(waiting).getByText("Approve the sound mix")).toBeInTheDocument();
+    expect(within(waiting).getByText("Review the sound cues")).toBeInTheDocument();
   });
 
   it("says plainly that the projects are sample data", async () => {
@@ -36,8 +42,25 @@ describe("Home", () => {
   it("shows every project in the reel with its pipeline position", async () => {
     renderHome();
     const reel = await screen.findByRole("region", { name: "In production" });
-    expect(within(reel).getAllByRole("article")).toHaveLength(4);
-    expect(within(reel).getByRole("img", { name: "Step 10 of 13: Sound" })).toBeInTheDocument();
+    const frames = within(reel).getAllByRole("article");
+    expect(frames).toHaveLength(4);
+    expect(frames[0]).toHaveTextContent("Waiting for you: SoundStep 10 of 13");
+  });
+
+  it("keeps Home to the composer and three short lists", async () => {
+    renderHome();
+    await screen.findByRole("region", { name: "Up next" });
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
+      "Waiting for you",
+      "In production",
+      "Up next",
+    ]);
+    const next = screen.getByRole("region", { name: "Up next" });
+    expect(within(next).getAllByRole("listitem")).toHaveLength(3);
+    expect(within(next).getByRole("link", { name: "Edit queue" })).toHaveAttribute(
+      "href",
+      "/queue",
+    );
   });
 
   it("explains an empty submit instead of failing silently", async () => {
@@ -49,7 +72,8 @@ describe("Home", () => {
 
   it("puts the next queued topic in the composer", async () => {
     renderHome();
-    await userEvent.click(await screen.findByRole("button", { name: "Use as next topic" }));
+    const next = await screen.findByRole("region", { name: "Up next" });
+    await userEvent.click(within(next).getAllByRole("button", { name: "Use topic" })[0]!);
     const field = screen.getByLabelText("Video topic");
     expect(field).toHaveValue(
       "The Sun Shouldn't Be Shining. By the rules of ordinary physics, the Sun shouldn't be shining.",
@@ -76,4 +100,83 @@ describe("Home", () => {
     expect(screen.getByLabelText("Video script")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Break into lines" })).toBeInTheDocument();
   });
+});
+
+describe("Home sample interactions", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("F06-T06: replacing the current topic offers undo without losing the script", async () => {
+    const user = userEvent.setup();
+    renderHome();
+    await user.type(await screen.findByLabelText("Video topic"), "Original question");
+    await user.click(screen.getByRole("radio", { name: "Script" }));
+    await user.type(screen.getByLabelText("Video script"), "A script");
+    await user.click(screen.getAllByRole("button", { name: "Use topic" })[0]!);
+    await user.click(await screen.findByRole("button", { name: "Undo" }));
+    expect(screen.getByLabelText("Video topic")).toHaveValue("Original question");
+    await user.click(screen.getByRole("radio", { name: "Script" }));
+    expect(screen.getByLabelText("Video script")).toHaveValue("A script");
+  });
+
+  it("F28-T02: retries after a failed overview and handles an empty studio", async () => {
+    vi.spyOn(sampleStudioService, "getOverview")
+      .mockRejectedValueOnce(new Error("Offline"))
+      .mockResolvedValueOnce({
+        ...SAMPLE_OVERVIEW,
+        projects: [],
+        queue: [],
+        checkpoints: [],
+        activity: [],
+        templates: [],
+      });
+    renderHome();
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    expect(await screen.findByText(/Nothing needs your approval/)).toBeVisible();
+    expect(screen.getByText(/Start a video above/)).toBeVisible();
+    expect(screen.getByLabelText("Video topic")).toBeEnabled();
+  });
+
+  it("F28-T02: keeps the remaining review open and undoes each decision independently", async () => {
+    const service = sampleStudioService;
+    await service.update({ type: "approve", id: "c2" });
+    const partial = await service.getOverview();
+    expect(partial.projects.find((p) => p.id === "light-never-ages")?.status).toBe("waiting");
+    await service.update({ type: "approve", id: "c1", choice: 1 });
+    const complete = await service.update({ type: "approve", id: "c3" });
+    expect(complete.checkpoints).toHaveLength(0);
+    expect(complete.activity.slice(0, 3).map((a) => a.decisionId)).toEqual(["c3", "c1", "c2"]);
+    expect(complete.projects.find((p) => p.id === "light-never-ages")?.status).toBe("ready");
+    const undone = await service.update({ type: "undo", id: "c2" });
+    expect(undone.checkpoints[0]?.projectTitle).toMatch(/How Far/);
+    expect(undone.projects[0]?.step).toBe("render");
+    await expect(service.update({ type: "approve", id: "c1", choice: 0 })).rejects.toThrow(
+      "already closed",
+    );
+  });
+});
+
+it("F28-T02: blocks repeat submissions and preserves the chosen format after failure", async () => {
+  const pending = Promise.withResolvers<{ projectId: string }>();
+  const start = vi.spyOn(sampleStudioService, "draft").mockReturnValue(pending.promise);
+  try {
+    const user = userEvent.setup();
+    renderHome();
+    await chooseFormat(user, /Short, under/);
+    const field = screen.getByLabelText("Video topic");
+    await user.type(field, "  A question  ");
+    await user.keyboard("{Control>}{Enter}{Enter}{/Control}");
+    const button = screen.getByRole("button", { name: "Draft pitches" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute("aria-busy", "true");
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledWith({ mode: "topic", format: "short", text: "A question" });
+    pending.reject(new Error("Offline"));
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(field).toHaveValue("  A question  ");
+    expect(screen.getByRole("button", { name: /^Format:/ })).toHaveAccessibleName(
+      "Format: Short, under 60 s",
+    );
+  } finally {
+    start.mockRestore();
+  }
 });

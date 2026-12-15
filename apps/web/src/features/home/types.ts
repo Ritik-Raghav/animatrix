@@ -28,19 +28,25 @@ export interface Checkpoint {
   /** What the user needs to do, as an instruction. */
   action: string;
   since: string;
+  review:
+    | { kind: "choices"; options: { title: string; artwork: ArtworkId }[] }
+    | { kind: "scripts"; lines: string[] }
+    | { kind: "cues"; cues: { time: string; direction: string }[] };
 }
 
 export interface QueuedTopic {
   id: string;
   title: string;
-  /** The opening line of the approved hook. */
+  /** Optional opening line. */
   hook: string;
-  artwork: ArtworkId;
+  artwork?: ArtworkId;
 }
 
 export interface ActivityEvent {
   id: string;
   at: string;
+  projectId: string;
+  decisionId?: string;
   projectTitle: string;
   text: string;
   kind: "approved" | "locked" | "delivered" | "rendered";
@@ -69,4 +75,5 @@ export interface DraftRequest {
   mode: ComposerMode;
   format: VideoFormat;
   text: string;
+  template?: SceneTemplate["id"];
 }

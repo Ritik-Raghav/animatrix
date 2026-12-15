@@ -1,6 +1,6 @@
-import { queryOptions, useMutation, useQuery } from "@tanstack/react-query";
+import { queryOptions, useMutation, useQueryClient, useQuery } from "@tanstack/react-query";
 import { sampleStudioService } from "./sample-studio-service";
-import type { StudioService } from "./studio-service";
+import type { StudioService, StudioChange } from "./studio-service";
 import type { DraftRequest } from "./types";
 
 /** The service Home uses. Swap for the API client when the projects API exists. */
@@ -18,4 +18,13 @@ export function useStudioOverview() {
 
 export function useDraft() {
   return useMutation({ mutationFn: (request: DraftRequest) => studioService.draft(request) });
+}
+
+export function useStudioChange() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (change: StudioChange) => studioService.update(change),
+    onSuccess: (data) => client.setQueryData(studioOverviewQuery.queryKey, data),
+    onError: () => void client.invalidateQueries({ queryKey: studioOverviewQuery.queryKey }),
+  });
 }
