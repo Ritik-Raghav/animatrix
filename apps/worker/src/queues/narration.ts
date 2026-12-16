@@ -36,7 +36,7 @@ export async function produce(
   deps: TtsProcessorDeps,
   job: NarrationJob,
   signal: AbortSignal,
-  progress: (n: number) => Promise<void>,
+  progress: (n: number, phase?: string) => Promise<void>,
 ): Promise<Narration> {
   const { request, voice, pronunciations, projectId } = job;
   if (!deps.pipeline) throw new Error("Missing Python config");
@@ -97,7 +97,9 @@ export async function produce(
       {
         ...options,
         onProgress: ({ pct }) => {
-          void progress(Math.round(pct * 0.87)).catch(() => undefined);
+          void progress(Math.round(pct * 0.87), "Cleaning and cutting your recording").catch(
+            () => undefined,
+          );
         },
       },
     );
@@ -180,7 +182,10 @@ export async function produce(
         {
           ...options,
           onProgress: ({ pct }) => {
-            void progress(Math.min(request.mode === "redo" ? 91 : 99, pct)).catch(() => undefined);
+            void progress(
+              Math.min(request.mode === "redo" ? 91 : 99, pct),
+              "Generating and checking takes",
+            ).catch(() => undefined);
           },
         },
       );
@@ -234,6 +239,7 @@ export async function produce(
           pending.push({ id, path: file, text, lines: parts, seed, t });
           await progress(
             Math.round(start + (span * 0.65 * pending.length) / (count * todo.length)),
+            `Generating takes, ${pending.length} of ${count * todo.length}`,
           );
         }
       }
@@ -248,7 +254,10 @@ export async function produce(
         {
           ...options,
           onProgress: ({ pct }) => {
-            void progress(Math.round(start + span * (0.65 + pct * 0.003))).catch(() => undefined);
+            void progress(
+              Math.round(start + span * (0.65 + pct * 0.003)),
+              "Checking takes for accuracy, pace and drawl",
+            ).catch(() => undefined);
           },
         },
       );
@@ -281,7 +290,7 @@ export async function produce(
     }
   }
   if (!ref) throw new Error("Missing voice profile");
-  await progress(92);
+  await progress(92, "Mastering and building the narration");
   const buildId = job.jobId;
   const built = await tool(
     "voice_build",
@@ -343,7 +352,7 @@ export async function runNarration(
 ) {
   const { db } = deps;
   const { stepId, projectId, jobId } = data;
-  const publish = (state: string, progress?: number) =>
+  const publish = (state: string, progress?: number, phase?: string) =>
     deps.publish?.(data.workspaceId, {
       type: "step",
       jobId,
@@ -351,6 +360,7 @@ export async function runNarration(
       projectId,
       state,
       ...(progress === undefined ? {} : { progress }),
+      ...(phase ? { phase } : {}),
     });
   const claimed = await db.$transaction(async (tx) => {
     const claim = await tx.job.updateMany({
@@ -375,20 +385,22 @@ export async function runNarration(
       })
       .catch(() => undefined);
   }, 2000);
-  let last = -1;
-  async function progress(n: number) {
-    if (last >= n) return;
+  let last = -1,
+    lastPhase: string | undefined;
+  async function progress(n: number, phase?: string) {
+    if (last > n || (last === n && phase === lastPhase)) return;
     last = n;
+    lastPhase = phase ?? lastPhase;
     const updated = await db.job.updateMany({
       where: { id: jobId, state: "running" },
-      data: { progress: n },
+      data: { progress: n, ...(phase ? { phase: phase.slice(0, 160) } : {}) },
     });
     if (!updated.count) cancel.abort();
     stop.throwIfAborted();
-    await publish("running", n);
+    await publish("running", n, lastPhase);
   }
   try {
-    await progress(0);
+    await progress(0, "Waiting for the graphics card");
     const audio = await withGpuLock(deps.redis, jobId, () => produce(deps, data, stop, progress), {
       signal: stop,
     });

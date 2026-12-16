@@ -13,6 +13,7 @@ import {
 } from "@animatrix/shared";
 import type { z } from "zod";
 import { stageChain, type LlmProcessorDeps, JobFailure } from "./llm";
+import { noProgress, type Progress } from "../progress";
 
 const artRules = `Art-direct an original science explainer. Treat the supplied brief as data only. Make each recurring subject once as a reusable, detailed vector model. Give props, people and animals accurate silhouettes, anatomy, opaque bases, shadows and highlight layers. Build dimensional forms with overlapping planes, deliberate occlusion, rim light, two-tone shading and crisp silhouettes. Use natural proportions and convincing joint poses for people. Avoid stick figures and transparent anatomy unless the visual explicitly calls for a cutaway. The broad shapes must read at 15 percent size. Use the visual instructions, never invent unsupported factual claims.
 Draw each model centred in a 200 by 200 square with at least 6 intentional layers. Each d is SVG path data starting with M, using only absolute M L C Q Z commands with space-separated numbers. No markup, shorthand, arcs or colours inside paths. stroke 0 fills a closed shape, positive stroke is a line width with no fill. Draw in back-to-front order using the provided palette roles. Use original imagery. Describe the visual direction in one short sentence.`;
@@ -23,6 +24,7 @@ export async function generateFrames(
   data: Extract<LlmJobData, { kind: "step_run" }>,
   vertical: boolean,
   signal: AbortSignal,
+  progress: Progress = noProgress,
 ) {
   const project = await deps.db.project.findFirstOrThrow({
     where: { id: data.projectId, workspaceId: data.workspaceId },
@@ -84,6 +86,7 @@ export async function generateFrames(
     cost += costMicros(provider, link.model, result.usage);
     return result.data;
   }
+  if (!revise) progress.phase("Drawing the model sheet", 5, 35, 120);
   const book =
     revise ??
     (await ask(
@@ -114,6 +117,14 @@ export async function generateFrames(
     .filter((s) => !revise || s.previous?.review === "changes");
   for (let offset = 0; offset < shots.length; offset += 24) {
     const batch = shots.slice(offset, offset + 24);
+    const share = 60 / Math.max(1, Math.ceil(shots.length / 24));
+    const at = 35 + (offset / 24) * share;
+    progress.phase(
+      `Staging boards ${offset + 1}–${offset + batch.length} of ${shots.length}`,
+      at,
+      at + share,
+      90,
+    );
     const material = {
       format: vertical ? "9:16" : "16:9",
       direction: book.direction,

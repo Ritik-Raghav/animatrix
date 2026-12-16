@@ -16,6 +16,7 @@ import {
   type LlmJobData,
 } from "@animatrix/shared";
 import { stageChain, JobFailure, type LlmProcessorDeps } from "./llm";
+import { noProgress, type Progress } from "../progress";
 import { fetchSource, matchesQuote } from "./sources";
 
 type Evidence = { source: ResearchContent["facts"][number]["source"]; text: string };
@@ -47,6 +48,7 @@ export async function generateResearch(
   data: Extract<LlmJobData, { kind: "step_run" }>,
   brief: ProjectBrief,
   signal: AbortSignal,
+  bar: Progress = noProgress,
 ) {
   const input = data.research;
   if (!input) fail("Add a link or PDF, or enable search.");
@@ -67,6 +69,7 @@ export async function generateResearch(
   const evidence: Evidence[] = [];
   const links = new Set(input.urls);
   if (input.search) {
+    bar.phase("Searching the web for sources", 5, 30, 60);
     const first = chain[0]!;
     if (!account && first.provider !== "gemini")
       fail("Choose Gemini API for Research or turn off web search.");
@@ -98,7 +101,13 @@ export async function generateResearch(
       if (sourceUrl.safeParse(url).success) links.add(url);
     if (links.size === input.urls.length) warnings.push("Search returned no new links.");
   }
-  const pages = await Promise.allSettled([...links].map((url) => fetchSource(url, signal)));
+  bar.phase(`Reading ${links.size} ${links.size === 1 ? "source" : "sources"}`, 30, 40);
+  let read = 0;
+  const pages = await Promise.allSettled(
+    [...links].map((url) =>
+      fetchSource(url, signal).finally(() => bar.fraction(++read / links.size)),
+    ),
+  );
   signal.throwIfAborted();
   pages.forEach((page, i) => {
     if (page.status === "fulfilled") evidence.push(page.value);
@@ -114,6 +123,7 @@ export async function generateResearch(
         ? "No readable web sources. Try the other account or add public links or a PDF."
         : "No readable sources. Try a public article or upload a text PDF.",
     );
+  bar.phase("Drafting the facts and the outline", 40, 95, 150);
   const [min, max] = durationRange(brief.format);
   const material = asData(
     "material",

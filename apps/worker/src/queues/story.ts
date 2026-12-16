@@ -18,6 +18,7 @@ import {
 } from "@animatrix/shared";
 import { z } from "zod";
 import { JobFailure, stageChain, type LlmProcessorDeps } from "./llm";
+import { noProgress, type Progress } from "../progress";
 import { RULES } from "./script";
 
 /** How many times the writer revises hooks against the checker before showing them. */
@@ -38,6 +39,7 @@ export async function generateStory(
   kind: "hooks" | "beats",
   brief: ProjectBrief,
   signal: AbortSignal,
+  progress: Progress = noProgress,
 ) {
   const steps = await deps.db.step.findMany({
     where: {
@@ -133,6 +135,7 @@ export async function generateStory(
   if (kind === "hooks") {
     const hookRules = `${RULES}
 Write five genuinely different cold opens, not five wordings of one: one of each type (the paradox, the "you" scenario, the impossible number, the visual demonstration, the question with a wrong obvious answer). Each is the first 20 to 30 seconds of the video in 3 to 6 lines: 0 to 5 s the strangest true claim, said to "you", over the best-looking shot, paying off the title at once; 5 to 15 s the contradiction, why it should be impossible; 15 to 30 s make it stranger, then the promise of what the viewer will understand, with a 1 to 2 second flash-forward of the climax visual, and the title card in the visual of the last line ("then the title card"). Give each line its visual and its jobs (the first claim is a surprise), and each hook its promise, why it works and its main risk.`;
+    progress.phase("Writing five cold opens", 5, 55, 90);
     const draft = await ask(basis + hookRules, material, hookDraftSchema);
     let hooks: Hook[] = draft.hooks.slice(0, 5).map((h) => ({
       ...h,
@@ -145,6 +148,12 @@ Write five genuinely different cold opens, not five wordings of one: one of each
     for (let round = 0; round < REVISION_ROUNDS; round++) {
       const failing = hooks.flatMap((h, i) => (errors(h).length ? [i] : []));
       if (!failing.length) break;
+      progress.phase(
+        `Fixing ${failing.length} ${failing.length === 1 ? "hook" : "hooks"} the checker flagged (round ${round + 1} of ${REVISION_ROUNDS})`,
+        55 + round * 20,
+        75 + round * 20,
+        60,
+      );
       const revised = await ask(
         basis +
           hookRules +
@@ -184,6 +193,7 @@ Write five genuinely different cold opens, not five wordings of one: one of each
   }
 
   const cold = hook!.lines.length;
+  progress.phase("Designing the beat sheet", 5, 95, 120);
   const sheet = await ask(
     basis +
       `Design the whole video as beats before any narration is written (step 2b). The script is written to these pictures later, and its narration never just describes them.

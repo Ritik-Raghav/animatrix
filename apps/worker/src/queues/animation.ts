@@ -34,9 +34,23 @@ import {
 } from "@animatrix/renderer";
 import { z } from "zod";
 import { JobFailure, stageChain, type LlmProcessorDeps } from "./llm";
+import { noProgress, type Progress } from "../progress";
 
 /** How many times the writer revises against the checks before the batch is shown. */
 const REVISION_ROUNDS = 2;
+/** Each round's share of the progress bar: writing, then checking; the preview takes 88–99. */
+const SPAN = {
+  write: [
+    [3, 55],
+    [62, 72],
+    [76, 84],
+  ] as [number, number][],
+  check: [
+    [55, 62],
+    [72, 76],
+    [84, 88],
+  ] as [number, number][],
+};
 /** A batch is hours of careful work for the writer. */
 const AGENT_TIMEOUT_MS = 4 * 60 * 60_000;
 
@@ -100,6 +114,7 @@ export async function generateAnimation(
   data: Extract<LlmJobData, { kind: "step_run" }>,
   brief: ProjectBrief,
   signal: AbortSignal,
+  progress: Progress = noProgress,
 ) {
   if (!deps.files) fail("Animation runs on the host worker with the renderer installed.");
   const store = new LocalStorage(deps.files.dataDir);
@@ -206,9 +221,20 @@ export async function generateAnimation(
     provider = chain[0]!.provider,
     cost = 0,
     summary = "";
-  async function write(task: string) {
+  async function write(task: string, round: number) {
     signal.throwIfAborted();
+    const [start, end] = SPAN.write[round]!;
+    progress.phase(`Preparing the workspace for batch ${k + 1}`, start - 1, start);
     await prepareWorkspace(workspace(task));
+    // A coding agent writing a batch: tens of minutes, at the model's pace.
+    progress.phase(
+      round
+        ? `The animator is revising batch ${k + 1} (round ${round} of ${REVISION_ROUNDS})`
+        : `The animator is writing batch ${k + 1}`,
+      start,
+      end,
+      round ? 15 * 60 : 40 * 60,
+    );
     const run = (l: ChainLink): Promise<TextResult> => {
       if (!l.adapter.runAgent)
         throw new ProviderUnavailable(
@@ -241,29 +267,40 @@ export async function generateAnimation(
   }
 
   const options = { browserExecutable: deps.files.chrome, signal };
-  async function checkWork() {
+  async function checkWork(round: number) {
+    const [from, to] = SPAN.check[round]!;
+    progress.phase("Checking the scene code", from, from + 1, 60);
     const errors = await typecheck(dir);
     if (errors.length) return { errors, audit: [] as Animation["batches"][number]["audit"] };
     const serveUrl = await bundleWorkspace(dir, signal);
-    return { errors, audit: await audit(serveUrl, range.startF, range.endF, options), serveUrl };
+    progress.phase("Checking the layout every sixth frame", from + 1, to);
+    const issues = await audit(serveUrl, range.startF, range.endF, {
+      ...options,
+      onProgress: (f) => progress.fraction(f),
+    });
+    return { errors, audit: issues, serveUrl };
   }
 
   let task = taskFor(clock, ranges, k, batch, data.note, null);
-  await write(task);
-  let result = await checkWork();
+  await write(task, 0);
+  let result = await checkWork(0);
   for (let round = 0; round < REVISION_ROUNDS; round++) {
     if (!result.errors.length && !result.audit.length) break;
     task = taskFor(clock, ranges, k, batch, data.note, {
       errors: result.errors,
       audit: result.audit.length ? auditReport(result.audit) : "",
     });
-    await write(task);
-    result = await checkWork();
+    await write(task, round + 1);
+    result = await checkWork(round + 1);
   }
   let previewKey: string | null = null;
   if (!result.errors.length && "serveUrl" in result && result.serveUrl) {
     previewKey = `animation/${data.projectId}/batch${k + 1}-r${batch.revision + 1}.mp4`;
-    await preview(result.serveUrl, range.startF, range.endF, store.path(previewKey), options);
+    progress.phase(`Rendering the batch ${k + 1} preview`, 88, 99);
+    await preview(result.serveUrl, range.startF, range.endF, store.path(previewKey), {
+      ...options,
+      onProgress: (f) => progress.fraction(f),
+    });
   }
   const warnings: string[] = [];
   if (result.errors.length)

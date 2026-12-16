@@ -8,6 +8,7 @@ import { projectBriefSchema, type ProjectBrief, type LlmJobData } from "@animatr
 import { UnrecoverableError } from "bullmq";
 import type { Publish } from "../events";
 import { describeFailure, generatePitches, type LlmProcessorDeps } from "./llm";
+import { jobProgress, type Progress } from "../progress";
 
 type StepData = Extract<LlmJobData, { kind: "step_run" }>;
 
@@ -61,6 +62,17 @@ export async function runStep(deps: StepRunDeps, data: StepData, signal: AbortSi
     data: { state: "running", version: { increment: 1 } },
   });
   await publish("running");
+  const progress = jobProgress(db, data.jobId, (n, phase) =>
+    deps.publish?.(data.workspaceId, {
+      type: "step",
+      projectId: data.projectId,
+      jobId: data.jobId,
+      step: data.step,
+      state: "running",
+      progress: n,
+      phase,
+    }),
+  );
 
   try {
     if (
@@ -80,20 +92,22 @@ export async function runStep(deps: StepRunDeps, data: StepData, signal: AbortSi
     const brief = projectBriefSchema.parse(project.brief);
     const result =
       data.step === "scenes"
-        ? await generateAnimation(deps, data, brief, signal)
+        ? await generateAnimation(deps, data, brief, signal, progress)
         : data.step === "styleframes"
-          ? await generateFrames(deps, data, brief.format === "short", signal)
+          ? await generateFrames(deps, data, brief.format === "short", signal, progress)
           : data.step === "script"
-            ? await generateScript(deps, data, brief, signal)
+            ? await generateScript(deps, data, brief, signal, progress)
             : data.step === "hooks" || data.step === "beats"
-              ? await generateStory(deps, data, data.step, brief, signal)
+              ? await generateStory(deps, data, data.step, brief, signal, progress)
               : data.step === "research"
-                ? await generateResearch(deps, data, brief, signal)
-                : await writePitches(deps, data, brief, signal);
+                ? await generateResearch(deps, data, brief, signal, progress)
+                : await writePitches(deps, data, brief, signal, progress);
+    progress.stop();
     await saveDraft(db, data, result);
     await publish("awaiting_review");
     return "pitches" in result ? result : null;
   } catch (err) {
+    progress.stop();
     if (err instanceof Cancelled) return null;
     const error = describeFailure(
       err,
@@ -220,8 +234,11 @@ async function writePitches(
   data: StepData,
   brief: ProjectBrief,
   signal: AbortSignal,
+  progress: Progress,
 ) {
   const { db } = deps;
+  const count = data.count ?? DEFAULT_PITCHES;
+  progress.phase(`Writing ${count} pitches`, 5, 95, 60);
   const earlier = (
     await db.project.findMany({
       where: { workspaceId: data.workspaceId, deletedAt: null, id: { not: data.projectId } },
@@ -238,7 +255,7 @@ async function writePitches(
       input: {
         topic: topicFor(brief, data.note, earlier),
         format: brief.format,
-        count: data.count ?? DEFAULT_PITCHES,
+        count,
       },
     },
     signal,
