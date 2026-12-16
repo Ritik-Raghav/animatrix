@@ -1,3 +1,6 @@
+import { scriptContentSchema, reasonsSchema } from "./script";
+import { hooksContentSchema, beatsContentSchema } from "./story";
+import { researchInputSchema, researchContentSchema } from "./research";
 import { z } from "zod";
 import { JOB_STATES, jobErrorSchema } from "./ai";
 import { pitchSchema } from "./artefacts";
@@ -23,7 +26,13 @@ export const pitchesContentSchema = z.object({ pitches: z.array(pitchSchema).min
 export type PitchesContent = z.infer<typeof pitchesContentSchema>;
 
 /** Content schemas by step, for the steps built so far. Every write is checked against these. */
-export const STEP_CONTENT = { pitches: pitchesContentSchema } as const;
+export const STEP_CONTENT = {
+  pitches: pitchesContentSchema,
+  research: researchContentSchema,
+  hooks: hooksContentSchema,
+  beats: beatsContentSchema,
+  script: scriptContentSchema,
+} as const;
 
 export const versionViewSchema = z.object({
   id: z.uuid(),
@@ -100,14 +109,17 @@ export const updateProjectBodySchema = z
 const versioned = z.object({ version: z.number().int().min(0) });
 export const runStepBodySchema = versioned.extend({
   note: z.string().trim().max(1000).optional(),
+  research: researchInputSchema.optional(),
   /** Pitches only: how many to write. */
   count: z.number().int().min(3).max(10).optional(),
 });
 export type RunStepBody = z.infer<typeof runStepBodySchema>;
 export const approveStepBodySchema = versioned.extend({
+  reasons: reasonsSchema.optional(),
   choice: z.number().int().min(0).optional(),
 });
 export const requestChangesBodySchema = versioned.extend({
+  research: researchInputSchema.optional(),
   note: z.string().trim().min(1, "Say what should change.").max(1000),
 });
 export const stepActionBodySchema = versioned;

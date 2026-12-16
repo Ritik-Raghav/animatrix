@@ -63,6 +63,7 @@ export function createGeminiAdapter(options: AdapterOptions): LlmAdapter {
           parts: [{ text: m.content }],
         })),
         config: {
+          ...(req.webSearch ? { tools: [{ googleSearch: {} }] } : {}),
           maxOutputTokens: req.maxOutputTokens ?? DEFAULT_MAX_OUTPUT,
           ...(req.system ? { systemInstruction: req.system } : {}),
           ...(sampling && req.temperature !== undefined ? { temperature: req.temperature } : {}),
@@ -74,6 +75,14 @@ export function createGeminiAdapter(options: AdapterOptions): LlmAdapter {
       if (reason === "refusal") throw new RefusalError("Gemini declined.", PROVIDER);
       const usage = res.usageMetadata;
       return {
+        ...(req.webSearch
+          ? {
+              sourceUrls:
+                res.candidates?.[0]?.groundingMetadata?.groundingChunks?.flatMap((c) =>
+                  c.web?.uri ? [c.web.uri] : [],
+                ) ?? [],
+            }
+          : {}),
         text: res.text ?? "",
         usage: {
           inputTokens: usage?.promptTokenCount ?? 0,

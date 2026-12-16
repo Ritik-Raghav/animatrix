@@ -10,6 +10,7 @@ export interface ChatMessage {
 }
 
 export interface TextRequest {
+  webSearch?: boolean;
   model: string;
   system?: string;
   messages: ChatMessage[];
@@ -27,6 +28,7 @@ export interface Usage {
 export type FinishReason = "stop" | "length" | "refusal" | "other";
 
 export interface TextResult {
+  sourceUrls?: string[];
   text: string;
   usage: Usage;
   /** The model that actually answered (a server-side fallback can change it). */

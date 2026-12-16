@@ -1,3 +1,5 @@
+import { rewriteInputSchema } from "./script";
+import { researchInputSchema } from "./research";
 import { z } from "zod";
 import { STEP_KINDS } from "./pipeline";
 import { pitchSetSchema } from "./artefacts";
@@ -356,6 +358,12 @@ export const startCheckBodySchema = z.object({
 const jobIds = { jobId: z.uuid(), workspaceId: z.uuid() };
 
 export const llmJobDataSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("script_rewrite"),
+    ...jobIds,
+    input: rewriteInputSchema,
+    allowCli: z.literal(true).optional(),
+  }),
   /** Same id as the `Job` row and the BullMQ job. */
   z.object({
     kind: z.literal("sample_pitch"),
@@ -373,6 +381,7 @@ export const llmJobDataSchema = z.discriminatedUnion("kind", [
   /** A pipeline step inside a project (M3). */
   z.object({
     kind: z.literal("step_run"),
+    research: researchInputSchema.optional(),
     ...jobIds,
     projectId: z.uuid(),
     stepId: z.uuid(),

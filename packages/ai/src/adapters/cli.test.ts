@@ -38,6 +38,54 @@ const schema = z.object({ name: z.string() });
 const prompt = "Why tides? $(echo test)\n--model something";
 
 describe("account sign-in", () => {
+  it.each(["claudeCode", "codex"] as const)(
+    "F09-T06: %s enables search only for discovery and requires a search event",
+    async (provider) => {
+      const url = "https://example.org/science";
+      let searched = true;
+      const run: CliRunner = (_bin, args, input) => {
+        if (!input) return Promise.resolve(login[provider]);
+        const claude = provider === "claudeCode";
+        if (claude) {
+          expect(args[args.indexOf("--tools") + 1]).toBe("WebSearch");
+          expect(args).toContain("--safe-mode");
+        } else {
+          expect(args).toContain('web_search="live"');
+          expect(args).toContain("read-only");
+        }
+        const events = claude
+          ? [
+              {
+                type: "assistant",
+                message: { content: [{ type: "tool_use", name: "WebSearch" }] },
+              },
+              { type: "result", result: url, usage },
+            ]
+          : [
+              { type: "item.completed", item: { type: "web_search" } },
+              { type: "item.completed", item: { type: "agent_message", text: url } },
+              { type: "turn.completed", usage },
+            ];
+        return Promise.resolve(
+          ok(
+            events
+              .slice(searched ? 0 : 1)
+              .map((e) => JSON.stringify(e))
+              .join("\n"),
+          ),
+        );
+      };
+      const adapter = createCliAdapter(provider, {}, run);
+      const req = {
+        model: LLM_REGISTRY[provider].defaultModel!,
+        webSearch: true,
+        messages: [{ role: "user" as const, content: prompt }],
+      };
+      expect((await adapter.generateText(req)).sourceUrls).toEqual([url]);
+      searched = false;
+      await expect(adapter.generateText(req)).rejects.toThrow(/didn’t run a web search/);
+    },
+  );
   for (const provider of CLI_PROVIDERS) {
     it(`F04-T21: ${provider} validates sign-in, isolates the prompt and parses structured results`, async () => {
       const model = LLM_REGISTRY[provider].defaultModel!;
@@ -56,6 +104,7 @@ describe("account sign-in", () => {
         if (provider === "codex") {
           expect(args).toContain("read-only");
           expect(args).toContain("--ignore-user-config");
+          expect(args).toContain('web_search="disabled"');
           expect(await readFile(cwd + "/response.json", "utf8")).toContain("name");
         }
         if (provider === "antigravity") expect(args).toContain("--sandbox");

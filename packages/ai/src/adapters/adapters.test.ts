@@ -190,6 +190,21 @@ describe("Gemini adapter (F04-T01, F04-T02)", () => {
     },
   });
 
+  it("F09-T04: takes web sources from Gemini grounding metadata only", async () => {
+    const reply = candidate("https://example.com/invented");
+    Object.assign(reply.json.candidates[0]!, {
+      groundingMetadata: { groundingChunks: [{ web: { uri: "https://example.com/real" } }] },
+    });
+    const { fetch, calls } = fakeFetch(reply);
+    const adapter = createAdapter("gemini", { apiKey: "test", fetch, ...quiet });
+    const result = await adapter.generateText({
+      ...request,
+      model: "gemini-4-hydrogen",
+      webSearch: true,
+    });
+    expect(result.sourceUrls).toEqual(["https://example.com/real"]);
+    expect(calls[0]?.body).toMatchObject({ tools: [{ googleSearch: {} }] });
+  });
   it("asks for JSON with a schema and counts thinking as output", async () => {
     const { fetch, calls } = fakeFetch(candidate(JSON.stringify(PITCHES)));
     const adapter = createAdapter("gemini", { apiKey: "g-test", fetch, ...quiet });

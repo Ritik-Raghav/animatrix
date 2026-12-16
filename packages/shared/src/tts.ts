@@ -111,6 +111,7 @@ export const voiceSetupSchema = z.object({
 export type VoiceSetup = z.infer<typeof voiceSetupSchema>;
 
 export const voicePreviewBodySchema = z.object({
+  text: z.string().trim().min(1).max(400).optional(),
   providerId: z.uuid(),
   voiceId: z.string().min(1).max(120),
   voiceName: z.string().min(1).max(120),

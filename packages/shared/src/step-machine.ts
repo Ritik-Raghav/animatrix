@@ -10,7 +10,13 @@ import { STEP_KINDS, STEPS, type StepKind, type StepState } from "./pipeline";
  */
 
 /** Steps that can run in this build. Later steps arrive with their milestones. */
-export const RUNNABLE_STEPS: readonly StepKind[] = ["pitches"];
+export const RUNNABLE_STEPS: readonly StepKind[] = [
+  "pitches",
+  "research",
+  "hooks",
+  "beats",
+  "script",
+];
 
 export type StepAction =
   /** Start, regenerate or re-run. */
