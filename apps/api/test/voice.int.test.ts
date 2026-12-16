@@ -235,6 +235,10 @@ describe("voice API against real Postgres (F05)", () => {
     expect(audio.headers["content-type"]).toBe("audio/wav");
     expect(Buffer.from(audio.body as Buffer).equals(wav)).toBe(true);
 
+    await request(app)
+      .post(`${W}/voice/previews`)
+      .send({ ...body, text: "Can stars go dark?" })
+      .expect(202);
     // A different seed is a different preview.
     await request(app)
       .post(`${W}/voice/previews`)

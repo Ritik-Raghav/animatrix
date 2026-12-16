@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { Database, Prisma } from "@animatrix/db";
 import {
   approveStepBodySchema,
+  rewriteInputSchema,
+  spellInputSchema,
   CLI_PROVIDERS,
   createProjectBodySchema,
   initialStates,
@@ -20,6 +22,15 @@ import {
   STEPS,
   stepActionBodySchema,
   updateProjectBodySchema,
+  hooksContentSchema,
+  beatsContentSchema,
+  pacing,
+  openingBeat,
+  type ResearchInput,
+  researchContentSchema,
+  totalSeconds,
+  durationRange,
+  projectBriefSchema,
   type ActivityView,
   type JobListItem,
   type StepAction,
@@ -27,7 +38,9 @@ import {
   type StudioEvent,
   type TopicItem,
 } from "@animatrix/shared";
-import { Router, type Request } from "express";
+import { checkApproval, saveLanguage, settingsOf, spelling } from "./script";
+import { extractPdf } from "./pdf";
+import { raw, Router, type Request } from "express";
 import { z } from "zod";
 import { HttpError } from "../../errors";
 import type { EnqueueLlmJob } from "../ai/routes";
@@ -54,7 +67,13 @@ export interface ProjectRouteDeps {
 const uuid = z.uuid();
 const LABEL = Object.fromEntries(STEPS.map((s) => [s.kind, s.label])) as Record<StepKind, string>;
 /** The stage whose model runs each step (AI providers → Step models). */
-const STEP_STAGE: Partial<Record<StepKind, StepKind>> = { pitches: "pitches" };
+const STEP_STAGE: Partial<Record<StepKind, StepKind>> = {
+  pitches: "pitches",
+  research: "research",
+  hooks: "hooks",
+  beats: "beats",
+  script: "script",
+};
 /** The artefact each writing step produces. */
 const ARTEFACT_OF: Partial<
   Record<StepKind, "pitches" | "research" | "hooks" | "beats" | "script">
@@ -327,6 +346,64 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
 
   // ─── Steps ───────────────────────────────────────────────────────────────
 
+  router.post(
+    "/workspaces/:workspaceId/projects/:projectId/research/pdf",
+    raw({ type: ["application/pdf", "application/octet-stream"], limit: "2mb" }),
+    async (req, res) => {
+      await project(workspaceOf(req), req.params.projectId);
+      res.set("Cache-Control", "no-store").json(await extractPdf(req.body));
+    },
+  );
+  const scriptTools = "/workspaces/:workspaceId/script";
+  router.get(scriptTools + "/settings", async (req, res) => {
+    res.json(await settingsOf(db, workspaceOf(req)));
+  });
+  router.put(scriptTools + "/settings", async (req, res) => {
+    res.json(await saveLanguage(db, workspaceOf(req), req.body));
+  });
+  router.post(scriptTools + "/spelling", async (req, res) => {
+    const { texts } = spellInputSchema.parse(req.body);
+    res.json({ words: await spelling(texts, await settingsOf(db, workspaceOf(req))) });
+  });
+  router.post("/workspaces/:workspaceId/projects/:projectId/script/rewrite", async (req, res) => {
+    const workspaceId = workspaceOf(req);
+    const row = await project(workspaceId, req.params.projectId);
+    const step = row.steps.find((s) => s.kind === "script")!;
+    if (
+      !["approved", "awaiting_review", "failed", "stale"].includes(step.state) ||
+      !step.artefacts[0]?.currentVersion
+    )
+      throw HttpError.conflict("Open an editable script first.");
+    const input = rewriteInputSchema.parse(req.body);
+    const links = await db.stageModelSetting.findMany({
+      where: { workspaceId, stage: "script" },
+      select: { providerCredential: { select: { provider: true } } },
+    });
+    if (!links.length) throw HttpError.conflict("Choose a model for Script first.");
+    const cli = links.some((l) => CLI_PROVIDERS.some((p) => p === l.providerCredential.provider));
+    if (cli) requireHost(req);
+    const jobId = randomUUID();
+    await db.job.create({
+      data: { id: jobId, kind: "script_rewrite", queue: "llm", requestId: req.requestId },
+    });
+    try {
+      await deps.enqueue({
+        kind: "script_rewrite",
+        workspaceId,
+        jobId,
+        input,
+        ...(cli ? { allowCli: true as const } : {}),
+      });
+    } catch {
+      const error = { code: "queue", message: "The writing queue is unavailable." };
+      await db.job.update({
+        where: { id: jobId },
+        data: { state: "failed", finishedAt: new Date(), error },
+      });
+      throw HttpError.unavailable(error.message);
+    }
+    res.status(202).json({ jobId });
+  });
   const stepPath = "/workspaces/:workspaceId/projects/:projectId/steps/:kind";
 
   async function startRun(
@@ -335,7 +412,12 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
     row: ProjectRow,
     kind: StepKind,
     action: "run" | "requestChanges",
-    body: { version: number; note?: string | undefined; count?: number | undefined },
+    body: {
+      version: number;
+      note?: string | undefined;
+      count?: number | undefined;
+      research?: ResearchInput | undefined;
+    },
   ) {
     if (!RUNNABLE_STEPS.includes(kind))
       throw HttpError.conflict(`${LABEL[kind]} isn't available yet. It arrives in a later update.`);
@@ -344,15 +426,37 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
       const existing = await db.job.findUnique({ where: { idempotencyKey } });
       if (existing) return existing.id;
     }
-    const stage = STEP_STAGE[kind]!;
-    const chain = await db.stageModelSetting.findMany({
-      where: { workspaceId, stage },
-      select: { providerCredential: { select: { provider: true } } },
-    });
-    if (!chain.length)
-      throw HttpError.conflict(`Choose a model for ${LABEL[kind]} on AI providers first.`);
-    const cli = chain.some((c) => CLI_PROVIDERS.some((p) => p === c.providerCredential.provider));
-    if (cli) requireHost(req);
+    const auto = kind === "research" ? body.research?.autoProvider : undefined;
+    let cli = Boolean(auto);
+    if (auto) {
+      requireHost(req);
+      const connected = await db.providerCredential.findFirst({
+        where: { workspaceId, provider: auto, kind: "llm" },
+        select: { id: true },
+      });
+      if (!connected)
+        throw HttpError.conflict(
+          `Connect ${auto === "claudeCode" ? "Claude Code" : "Codex"} on AI providers first.`,
+        );
+    } else {
+      const stage = STEP_STAGE[kind]!;
+      const chain = await db.stageModelSetting.findMany({
+        where: { workspaceId, stage },
+        orderBy: { fallbackOrder: "asc" },
+        select: { providerCredential: { select: { provider: true } } },
+      });
+      if (!chain.length)
+        throw HttpError.conflict(`Choose a model for ${LABEL[kind]} on AI providers first.`);
+      if (kind === "research") {
+        if (!body.research) throw HttpError.validation([], "Add research sources first.");
+        if (body.research.search && chain[0]?.providerCredential.provider !== "gemini")
+          throw HttpError.conflict(
+            "Web search needs a Gemini API model first in Research. Or turn search off and supply links or PDFs.",
+          );
+      }
+      cli = chain.some((c) => CLI_PROVIDERS.some((p) => p === c.providerCredential.provider));
+      if (cli) requireHost(req);
+    }
     const step = row.steps.find((s) => s.kind === kind)!;
     const jobId = randomUUID();
     await db.$transaction(async (tx) => {
@@ -377,6 +481,7 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
         stepId: step.id,
         step: kind,
         ...(body.note ? { note: body.note } : {}),
+        ...(kind === "research" && body.research ? { research: body.research } : {}),
         ...(body.count ? { count: body.count } : {}),
         ...(cli ? { allowCli: true as const } : {}),
       });
@@ -438,11 +543,20 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
     const body = approveStepBodySchema.parse(req.body);
     const step = row.steps.find((s) => s.kind === kind)!;
     const current = step.artefacts[0]?.currentVersion;
+    const reviewed =
+      kind === "script" && current
+        ? await checkApproval(db, workspaceId, row, current.content, body.reasons ?? {})
+        : null;
     const pick = STEPS.find((s) => s.kind === kind)!.checkpoint === "pick";
     let title: string | undefined;
     if (pick && current) {
       const options = pitchesContentSchema.safeParse(current.content);
-      const count = options.success ? options.data.pitches.length : 0;
+      const count =
+        kind === "hooks"
+          ? hooksContentSchema.parse(current.content).hooks.length
+          : options.success
+            ? options.data.pitches.length
+            : 0;
       if (body.choice === undefined || body.choice >= count)
         throw HttpError.validation([{ path: "choice", message: "Pick one of the options." }]);
       if (kind === "pitches" && options.success) title = options.data.pitches[body.choice]?.title;
@@ -452,13 +566,22 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
       if (current)
         await tx.artefactVersion.update({
           where: { id: current.id },
-          data: { approvedAt: new Date(), choice: pick ? (body.choice ?? null) : null },
+          data: {
+            ...(reviewed ? { content: reviewed } : {}),
+            approvedAt: new Date(),
+            choice: pick ? (body.choice ?? null) : null,
+          },
         });
       // Picking a pitch names the video.
       if (title)
         await tx.project.update({ where: { id: row.id }, data: { title: title.slice(0, 120) } });
     });
-    void publish(workspaceId, { type: "step", projectId: row.id, step: kind, state: "approved" });
+    void publish(workspaceId, {
+      type: "step",
+      projectId: row.id,
+      step: kind,
+      state: reviewed ? "locked" : "approved",
+    });
     res.json(await reply(workspaceId, row.id));
   });
 
@@ -527,6 +650,28 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
   ) {
     const schema = (STEP_CONTENT as Partial<Record<StepKind, z.ZodType>>)[kind];
     if (!schema) throw HttpError.conflict(`${LABEL[kind]} can't be edited yet.`);
+    if (kind === "research") {
+      const draft = researchContentSchema.parse(content);
+      const [min, max] = durationRange(projectBriefSchema.parse(row.brief).format);
+      if (totalSeconds(draft) < min || totalSeconds(draft) > max)
+        throw HttpError.validation([], "Check the outline duration.");
+    }
+    if (kind === "beats") {
+      const { beats } = beatsContentSchema.parse(content);
+      const [min, max] = durationRange(projectBriefSchema.parse(row.brief).format);
+      const { total } = pacing(beats);
+      if (total < min || total > max)
+        throw HttpError.validation([], `Keep the beat sheet between ${min} and ${max} seconds.`);
+      const version = row.steps.find((s) => s.kind === "hooks")?.artefacts[0]?.currentVersion;
+      const hooks = hooksContentSchema.safeParse(version?.content);
+      const hook = hooks.success ? hooks.data.hooks[version?.choice ?? -1] : null;
+      if (
+        !hook ||
+        !hooks.success ||
+        JSON.stringify(openingBeat(hook, hooks.data.wpm)) !== JSON.stringify(beats[0])
+      )
+        throw HttpError.conflict("The opening changed. Write the beat sheet again.");
+    }
     const parsed = schema.safeParse(content);
     if (!parsed.success)
       throw HttpError.validation(

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { createPrismaClient, type Database } from "@animatrix/db";
 import {
@@ -121,6 +122,96 @@ describe("projects, steps and the topic queue against real Postgres (M3a)", () =
     );
   }
 
+  it("F12-T05: saved errors block approval, warnings need reasons and the lock stops edits", async () => {
+    const server = app();
+    const p = await create(server, { topic: "Solar heat", format: "short" });
+    await db.step.updateMany({
+      where: { projectId: p.id, kind: { in: ["pitches", "research", "hooks", "beats"] } },
+      data: { state: "approved" },
+    });
+    const research = await db.artefact.create({
+      data: { stepId: step(p, "research").id, kind: "research" },
+    });
+    const v = await db.artefactVersion.create({
+      data: {
+        artefactId: research.id,
+        n: 1,
+        createdBy: "ai",
+        content: {
+          facts: [
+            {
+              claim: "Heat",
+              value: "",
+              quote: "The sun is hot",
+              confidence: "high",
+              disputed: false,
+              verifiedBy: "user",
+              source: "https://example.org",
+            },
+          ],
+          acts: [
+            { title: "One", summary: "Heat", seconds: 20 },
+            { title: "Two", summary: "Light", seconds: 20 },
+          ],
+          warnings: [],
+        },
+      },
+    });
+    await db.artefact.update({ where: { id: research.id }, data: { currentVersionId: v.id } });
+    await db.step.update({
+      where: { id: step(p, "script").id },
+      data: { state: "awaiting_review" },
+    });
+    const path = `${W}/projects/${p.id}/steps/script`;
+    const first = {
+      id: randomUUID(),
+      text: "Why is it hot?",
+      section: "Hook",
+      visual: "Sun",
+      job: "Ask",
+      facts: [1],
+      transition: false,
+      surprise: true,
+      opens: "",
+      closes: "",
+    };
+    const body = { ...first, id: randomUUID(), section: "Heat", text: "It is 2." };
+    const content = { researchVersion: v.id, lines: [first, body] };
+    await request(server)
+      .post(path + "/versions")
+      .send({ version: 0, content })
+      .expect(201);
+    await request(server)
+      .post(path + "/approve")
+      .send({ version: 1 })
+      .expect(422);
+    body.text = "The sun is hot and bright ".repeat(13).trim() + ".";
+    await request(server)
+      .post(path + "/versions")
+      .send({ version: 1, content })
+      .expect(201);
+    await request(server)
+      .post(path + "/approve")
+      .send({ version: 2 })
+      .expect(422);
+    const locked = await request(server)
+      .post(path + "/approve")
+      .send({ version: 2, reasons: { [body.id + "-sentence"]: "One continuous thought" } })
+      .expect(200);
+    expect(step(projectViewSchema.parse(locked.body), "script").state).toBe("locked");
+    await request(server)
+      .post(path + "/versions")
+      .send({ version: 3, content })
+      .expect(409);
+    await request(server)
+      .post(path + "/unlock")
+      .send({ version: 3 })
+      .expect(200);
+    await request(server)
+      .post(path + "/versions")
+      .send({ version: 4, content })
+      .expect(201);
+  });
   it("F06-T03: creates a project with every step, the first one ready", async () => {
     const server = app();
     const p = await create(server, { topic: "Why the Sun shines", format: "explainer" });
@@ -132,7 +223,7 @@ describe("projects, steps and the topic queue against real Postgres (M3a)", () =
     });
     expect(p.steps).toHaveLength(13);
     expect(step(p, "pitches")).toMatchObject({ state: "ready", runnable: true, current: null });
-    expect(step(p, "research")).toMatchObject({ state: "blocked", runnable: false });
+    expect(step(p, "research")).toMatchObject({ state: "blocked", runnable: true });
     const again = await create(server, { topic: "Why the Sun shines" });
     expect(again.slug).toBe("why-the-sun-shines-2");
     expect(bus.events).toContainEqual({ type: "project", projectId: p.id });
@@ -172,14 +263,36 @@ describe("projects, steps and the topic queue against real Postgres (M3a)", () =
       },
     ]);
     expect(step(first.body.project as ProjectView, "pitches").state).toBe("queued");
-    // A later step isn't built yet.
+    // Research has no model assigned in this workspace.
     const research = await request(server)
       .post(`${W}/projects/${p.id}/steps/research/run`)
       .send({ version: 0 });
     expect(research.status).toBe(409);
-    expect(research.body.detail).toMatch(/isn't available yet/);
+    expect(research.body.detail).toMatch(/Choose a model/);
   });
 
+  it.each(["claudeCode", "codex"])(
+    "F09-T06: only host requests can select %s without a stage model",
+    async (autoProvider) => {
+      const server = app();
+      const p = await create(server, { topic: "Solar fusion", pitch: PITCHES[0] });
+      const path = `${W}/projects/${p.id}/steps/research/run`;
+      const research = { search: true, autoProvider, urls: [], pdfs: [] };
+      const body = { version: step(p, "research").version, research };
+      await request(server).post(path).set("Origin", "https://example.org").send(body).expect(404);
+      await request(server).post(path).send(body).expect(409);
+      await db.providerCredential.create({
+        data: {
+          workspaceId: LOCAL_WORKSPACE.id,
+          kind: "llm",
+          provider: autoProvider,
+          label: autoProvider,
+        },
+      });
+      await request(server).post(path).send(body).expect(202);
+      expect(enqueued).toMatchObject([{ step: "research", allowCli: true, research }]);
+    },
+  );
   it("F07-T07: two approvals of the same draft can't both win", async () => {
     const server = app();
     const p = await draft(await create(server, { topic: "Light never ages" }));

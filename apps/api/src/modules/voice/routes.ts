@@ -369,7 +369,9 @@ export function voiceRouter(deps: VoiceRouteDeps): Router {
     const input = voicePreviewBodySchema.parse(req.body);
     const row = await credential(workspaceId, input.providerId);
     const { pronunciations } = setupOf(await profileOf(workspaceId));
-    const text = applyPronunciations(PREVIEW_TEXT, pronunciations);
+    const text = applyPronunciations(input.text ?? PREVIEW_TEXT, pronunciations);
+    if (text.length > 1000)
+      throw HttpError.validation([], "Shorten the preview or its pronunciation entries.");
     const settingsKey = createHash("sha256")
       .update(JSON.stringify([row.provider, input.voiceId, input.settings, text]))
       .digest("hex");
