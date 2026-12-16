@@ -7,7 +7,7 @@ import { z } from "zod";
 import { AuthError, BadRequest, ProviderUnavailable, RateLimitError, SchemaError } from "../errors";
 import { LLM_REGISTRY, isCloudModelAllowed } from "../registry";
 import { extractJson, jsonSchemaOf } from "../structured";
-import type { AdapterOptions, LlmAdapter, TextRequest, TextResult } from "../types";
+import type { AdapterOptions, AgentRequest, LlmAdapter, TextRequest, TextResult } from "../types";
 
 const commands = {
   claudeCode: { bin: "claude", status: ["auth", "status", "--json"], login: "claude auth login" },
@@ -87,7 +87,8 @@ const execute: CliRunner = (bin, args, input, cwd, timeout, signal) =>
         env: cliEnvironment(),
         shell: false,
         windowsHide: true,
-        maxBuffer: 4 * 1024 * 1024,
+        // An agent run streams every step it takes.
+        maxBuffer: 64 * 1024 * 1024,
         killSignal: "SIGKILL",
       },
       (error, stdout, stderr) => {
@@ -322,8 +323,68 @@ export function createCliAdapter(
       );
     });
   }
+  /** Agent arguments: the folder's files and fixed commands only, no web, no user settings. */
+  function agentArgs(req: AgentRequest) {
+    const model = req.model === "default" ? [] : ["--model", req.model];
+    if (provider === "claudeCode")
+      return [
+        "-p",
+        "--safe-mode",
+        "--tools",
+        "Read,Edit,Write,Glob,Grep,Bash",
+        "--allowedTools",
+        "Read(./**)",
+        ...req.writable.flatMap((d) => [`Edit(./${d}/**)`, `Write(./${d}/**)`]),
+        ...req.commands.flatMap((c) => [`Bash(${c})`, `Bash(${c}:*)`]),
+        "--permission-mode",
+        "dontAsk",
+        "--strict-mcp-config",
+        "--disable-slash-commands",
+        "--no-session-persistence",
+        "--output-format",
+        "json",
+        ...model,
+        "--system-prompt",
+        req.system,
+      ];
+    // Codex: its own sandbox keeps writes inside the folder, with no network.
+    return [
+      "exec",
+      "--ignore-user-config",
+      "--ephemeral",
+      "--skip-git-repo-check",
+      "--sandbox",
+      "workspace-write",
+      "--cd",
+      req.cwd,
+      "--json",
+      ...["apps", "plugins", "hooks", "multi_agent", "image_generation"].flatMap((feature) => [
+        "--disable",
+        feature,
+      ]),
+      "-c",
+      'web_search="disabled"',
+      ...model,
+      "-",
+    ];
+  }
   return {
     provider,
+    ...(provider === "antigravity"
+      ? {}
+      : {
+          async runAgent(req: AgentRequest, signal?: AbortSignal) {
+            if (!isCloudModelAllowed(provider, req.model))
+              throw new BadRequest("Choose a listed CLI model.", provider);
+            await check(req.cwd, signal);
+            const input =
+              provider === "claudeCode"
+                ? req.prompt
+                : `${req.system}\n\nOnly edit files under ${req.writable.join(", ")}. Only run ${req.commands.join(", ")}.\n\n${req.prompt}`;
+            const out = await run(cmd.bin, agentArgs(req), input, req.cwd, req.timeoutMs, signal);
+            return readResult(provider, req.model, out);
+          },
+        }),
     listModels,
     async testConnection(signal) {
       const start = performance.now();

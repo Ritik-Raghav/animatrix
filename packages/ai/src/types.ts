@@ -61,8 +61,27 @@ export interface ConnectionReport {
   version?: string;
 }
 
+/**
+ * A coding run in one folder (Animation, F16): the agent may read the folder, edit only the
+ * `writable` paths and run only the listed commands, which are fixed scripts in that folder.
+ */
+export interface AgentRequest {
+  model: string;
+  system: string;
+  prompt: string;
+  /** An absolute folder the agent works in. */
+  cwd: string;
+  /** Folders inside `cwd`, relative, that it may create and edit files in. */
+  writable: string[];
+  /** Commands it may run, relative to `cwd` (e.g. `./tools/check`), with any arguments. */
+  commands: string[];
+  timeoutMs: number;
+}
+
 export interface LlmAdapter {
   readonly provider: LlmProviderId;
+  /** Only signed-in coding accounts (Claude Code, Codex) can run as an agent. */
+  runAgent?(req: AgentRequest, signal?: AbortSignal): Promise<TextResult>;
   listModels(signal?: AbortSignal): Promise<ModelInfo[]>;
   generateText(req: TextRequest, signal?: AbortSignal): Promise<TextResult>;
   generateStructured<T>(
