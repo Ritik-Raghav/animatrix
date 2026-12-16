@@ -8,61 +8,20 @@ import type {
 } from "@animatrix/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Dices, Play, Square } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
-import { previewUrl, requestPreview, useSaveDefaultVoice, voicesQuery } from "../voice-api";
+import { useVoicePreview } from "../use-voice-preview";
+import { useSaveDefaultVoice, voicesQuery } from "../voice-api";
 import { field } from "./add-key-dialog";
 import { Notice } from "./notice";
 import { SectionHeading } from "./section-heading";
 
 const DEFAULT_SETTINGS: VoiceSettings = { speed: 1, style: "", seed: 1234 };
-
-/** Plays one preview at a time; starting another stops the first (F05). */
-function useVoicePreview() {
-  const [state, setState] = useState<{ voiceId: string; phase: "loading" | "playing" } | null>(
-    null,
-  );
-  const audio = useRef<HTMLAudioElement | null>(null);
-  const abort = useRef<AbortController | null>(null);
-
-  function stop() {
-    abort.current?.abort();
-    abort.current = null;
-    audio.current?.pause();
-    audio.current = null;
-    setState(null);
-  }
-
-  async function play(body: VoicePreviewBody) {
-    stop();
-    const controller = new AbortController();
-    abort.current = controller;
-    setState({ voiceId: body.voiceId, phase: "loading" });
-    try {
-      const result = await requestPreview(body, controller.signal);
-      if (controller.signal.aborted) return;
-      const element = new Audio(previewUrl(result.previewId));
-      audio.current = element;
-      element.addEventListener("ended", () => setState(null));
-      await element.play();
-      setState({ voiceId: body.voiceId, phase: "playing" });
-    } catch (err) {
-      if (controller.signal.aborted) return;
-      setState(null);
-      toast.error(`The ${body.voiceName} preview didn't play`, {
-        description: err instanceof Error ? err.message : undefined,
-      });
-    }
-  }
-
-  useEffect(() => () => stop(), []);
-  return { state, play, stop };
-}
 
 /**
  * The workspace's default voice (F05): browse a provider's voices, hear a 10-second preview

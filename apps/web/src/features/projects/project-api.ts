@@ -1,4 +1,9 @@
 import {
+  pdfPagesSchema,
+  type ResearchInput,
+  type ResearchContent,
+  type BeatsContent,
+  type ScriptContent,
   projectViewSchema,
   runStepResultSchema,
   versionViewSchema,
@@ -7,7 +12,7 @@ import {
 } from "@animatrix/shared";
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
-import { apiGet, apiSend } from "@/lib/api";
+import { apiUpload, apiGet, apiSend } from "@/lib/api";
 
 const W = "/api/v1/workspaces/current";
 
@@ -57,8 +62,20 @@ export function useCreateProject() {
   });
 }
 
-export type StepActionName = "run" | "approve" | "request-changes" | "cancel" | "reopen";
+export type StepActionName =
+  "unlock" | "versions" | "run" | "approve" | "request-changes" | "cancel" | "reopen";
 
+export function usePdf(projectId: string) {
+  return useMutation({
+    mutationFn: async (file: File) => {
+      if (file.size > 2097152) throw Error("Choose a PDF up to 2 MB.");
+      return {
+        name: file.name,
+        pages: await apiUpload(`${W}/projects/${projectId}/research/pdf`, file, pdfPagesSchema),
+      };
+    },
+  });
+}
 export function useStepAction(projectId: string) {
   const client = useQueryClient();
   const refresh = useRefresh();
@@ -70,7 +87,15 @@ export function useStepAction(projectId: string) {
     }: {
       kind: StepKind;
       action: StepActionName;
-      body: { version: number; choice?: number; note?: string; count?: number };
+      body: {
+        version: number;
+        choice?: number;
+        note?: string;
+        count?: number;
+        research?: ResearchInput;
+        content?: ResearchContent | BeatsContent | ScriptContent;
+        reasons?: Record<string, string>;
+      };
     }) => {
       const path = `${W}/projects/${projectId}/steps/${kind}/${action}`;
       if (action === "run" || action === "request-changes") {
@@ -82,7 +107,8 @@ export function useStepAction(projectId: string) {
       }
       return apiSend("POST", path, projectViewSchema, body);
     },
-    onSuccess: (project) => {
+    onSuccess: (project, { kind }) => {
+      void client.invalidateQueries({ queryKey: projectKeys.versions(projectId, kind) });
       client.setQueryData(projectKeys.one(projectId), project);
       return refresh(projectId);
     },

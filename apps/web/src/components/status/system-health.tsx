@@ -22,7 +22,12 @@ export function SystemHealthList() {
 
   if (isPending) {
     return (
-      <div className="grid gap-3" aria-busy="true" aria-label="Loading service status">
+      <div
+        className="grid gap-3"
+        role="status"
+        aria-busy="true"
+        aria-label="Loading service status"
+      >
         {ROWS.map((r) => (
           <Skeleton key={r.key} className="h-4" />
         ))}

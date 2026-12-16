@@ -118,7 +118,7 @@ function step(kind: string, i: number) {
     lockedAt: null,
     staleReason: null,
     updatedAt: NOW,
-    runnable: false,
+    runnable: kind === "research",
     artefactId: null,
     current: null,
     versionCount: 0,

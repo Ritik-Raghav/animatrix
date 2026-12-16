@@ -125,7 +125,7 @@ test("F08: write pitches in a project, ask for changes and pick one", async ({ p
 
   await page.getByRole("button", { name: "Go to Research" }).click();
   await expect(page).toHaveURL(/step=research/);
-  await expect(page.getByText(/Research arrives in a later update/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Draft research" })).toBeVisible();
 });
 
 test("F07-T07: a stale page gets a clear message instead of overwriting", async ({ page }) => {

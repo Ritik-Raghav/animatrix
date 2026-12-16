@@ -8,6 +8,9 @@ import {
 } from "@animatrix/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { ScriptPanel } from "./script-panel";
+import { StoryPanel } from "./story-panel";
+import { ResearchPanel } from "./research-panel";
 import { History } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
@@ -258,14 +261,15 @@ function RunControls({
 
 function ActionError({ error }: { error: Error | null }) {
   if (!error) return null;
-  const setup = error instanceof ApiError && /Choose a model/.test(error.message);
+  const setup =
+    error instanceof ApiError && /Choose a model|Connect (Claude Code|Codex)/.test(error.message);
   return (
     <p role="alert" className="text-14 text-red">
       {error.message}{" "}
       {setup && (
         <Link
           to="/providers"
-          search={{ tab: "steps" }}
+          search={{ tab: error.message.startsWith("Connect ") ? "connections" : "steps" }}
           className="text-blue underline-offset-4 hover:underline"
         >
           Open AI providers
@@ -329,8 +333,7 @@ export function StepPanel({
       <div className="grid gap-5">
         {!step.runnable ? (
           <p className="border-y border-rule py-5 text-14 text-text-2">
-            {def.label} arrives in a later update. The writing steps come first: research, then the
-            hook lab, beat sheet and script.
+            {def.label} arrives in a later update. Voice production comes next.
           </p>
         ) : step.state === "blocked" ? (
           <p className="border-y border-rule py-5 text-14 text-text-2">
@@ -362,12 +365,27 @@ export function StepPanel({
               </Notice>
             )}
 
+            {step.kind === "research" && (
+              <div hidden={busy} className="min-w-0">
+                <ResearchPanel onOpen={onOpen} project={project} step={step} action={action} />
+              </div>
+            )}
             {busy ? (
               <div className="grid gap-3 border-y border-rule py-5" aria-live="polite">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="text-14">
                     <span className="text-blue">
-                      {step.state === "queued" ? "Waiting for a worker" : "Writing pitches"}
+                      {step.state === "queued"
+                        ? "Waiting for a worker"
+                        : step.kind === "research"
+                          ? "Checking sources"
+                          : step.kind === "hooks"
+                            ? "Writing hooks"
+                            : step.kind === "beats"
+                              ? "Writing beats"
+                              : step.kind === "script"
+                                ? "Writing the script"
+                                : "Writing pitches"}
                     </span>
                     {step.job && (
                       <span className="text-text-2">
@@ -392,7 +410,23 @@ export function StepPanel({
                   </Button>
                 </div>
               </div>
-            ) : options.length === 0 ? (
+            ) : step.kind === "script" ? (
+              <ScriptPanel
+                key={step.version}
+                project={project}
+                step={step}
+                action={action}
+                onOpen={onOpen}
+              />
+            ) : step.kind === "hooks" || step.kind === "beats" ? (
+              <StoryPanel
+                key={step.version}
+                project={project}
+                step={step}
+                action={action}
+                onOpen={onOpen}
+              />
+            ) : step.kind === "research" ? null : options.length === 0 ? (
               <div className="grid gap-4 border-y border-rule py-5">
                 <p className="max-w-[68ch] text-14">
                   The model for Pitches writes ideas for{" "}
