@@ -1,0 +1,37 @@
+{
+  "name": "@animatrix/renderer",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Remotion renderer: video-studio's scene kit, project workspaces, stills, previews and the layout audit.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p kit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@animatrix/shared": "workspace:*",
+    "@remotion/bundler": "4.0.547",
+    "@remotion/motion-blur": "4.0.547",
+    "@remotion/noise": "4.0.547",
+    "@remotion/paths": "4.0.547",
+    "@remotion/renderer": "4.0.547",
+    "@remotion/shapes": "4.0.547",
+    "d3-geo": "3.1.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.547",
+    "topojson-client": "3.1.0",
+    "tsx": "4.23.16",
+    "world-atlas": "2.0.2"
+  },
+  "devDependencies": {
+    "@animatrix/config": "workspace:*",
+    "@types/d3-geo": "3.1.1",
+    "@types/react": "19.3.4",
+    "@types/topojson-client": "3.1.5"
+  }
+}

@@ -11,3 +11,6 @@ test-results
 apps/web/src/components/brand/wordmark-path.ts
 brand/svg
 services/pipeline-py/schemas
+packages/renderer/kit
+packages/renderer/reference
+packages/renderer/template
