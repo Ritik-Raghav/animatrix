@@ -2,6 +2,18 @@
 @import "@fontsource-variable/instrument-sans/wdth.css";
 @import "./tokens.css";
 
+/* Original video-studio type, scoped to SVG artwork only. */
+@font-face {
+  font-family: "Red Hat Display";
+  src: url("/video-fonts/RedHatDisplay-Black.otf") format("opentype");
+  font-weight: 900;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/video-fonts/JetBrainsMono-Bold.otf") format("opentype");
+  font-weight: 700;
+}
+
 @custom-variant dark (&:where(:root:not(.light), :root:not(.light) *));
 @custom-variant light (&:where(.light, .light *));
 
