@@ -357,6 +357,12 @@ Every adapter converts its output to 48 kHz mono 16-bit WAV with ffmpeg, which t
 
 **Purpose:** correct science. Every fact has a source.
 
+**Built in M3b.** After choosing a pitch, click **Auto research** to search and draft with the signed-in Claude Code (Sonnet) or Codex (default) account on this computer. The selector starts on Claude Code and remembers your choice in this browser. Both calls use that account’s allowance with no API fallback. Links and PDFs can supplement the search.
+
+For **Draft research**, add up to five article links or three PDFs, optionally enable Gemini API web search, then submit. Gemini search requires Gemini API first in the Research model list and uses a separate request. All Research models can work from supplied text. Each PDF can contain up to 100 pages and 30,000 extracted characters within 2 MB. Scans need OCR first. The source form keeps its inputs while the step stays open. After navigating away, supply sources again for a new run.
+
+The review table shows claims, values, quotations, links or PDF pages, confidence and verification. An AI quote match means at least 85% of consecutive words match in order with matching numbers. Check the interpretation separately. **Edit fact** saves a version, lets you replace the citation with a URL, and clears verification on changes unless you explicitly verify it. Disputed facts remain unverified. The outline totals 10–14 minutes for explainers or 30–60 seconds for Shorts. Approval opens the Hook lab checkpoint.
+
 **Variations**
 
 - **Fact table:** claim, value, source URL, source quote, confidence, verified by (AI or user).
@@ -378,12 +384,15 @@ Every adapter converts its output to 48 kHz mono 16-bit WAV with ffmpeg, which t
 | F09-T03 | I     | PDF upload: text extracted, page numbers kept for citations; scanned PDF gives a clear "no text" message                    |
 | F09-T04 | U     | Each claim's source quote must actually appear in the fetched text (fuzzy match ≥ 0.85), or the fact is marked "unverified" |
 | F09-T05 | E     | Edit a fact, attach a new source, mark verified                                                                             |
+| F09-T06 | U/I/E | Auto research searches and drafts with the selected host account, remembers the choice and bypasses API models              |
 
 ---
 
 ## F10: Hook lab (step 2a) (P0)
 
 **Purpose:** win the first 5 seconds.
+
+**Built in M3c.** After approving Research, select **Go to Hook lab**. Write five openings from the approved pitch and usable facts. Disputed and unverified facts are excluded. Each opening pairs a line with a visual and an estimated time to finish the line. The estimate uses the workspace pace or 150 words per minute. Select a line to preview it with the default voice, or choose a voice on AI providers. **Use this hook** saves the choice for the beat sheet. The optional animatic remains planned.
 
 **Variations**
 
@@ -406,6 +415,8 @@ Every adapter converts its output to 48 kHz mono 16-bit WAV with ffmpeg, which t
 
 **Purpose:** design the story and the pictures together before narration is written.
 
+**Built in M3c.** The chosen hook is fixed at the start. Remaining beats share the rest of the approved outline’s duration. Drag a handle or press its up and down arrows to reorder. Open a beat to edit its fields and duration, split it in two, merge it with its successor or mark a surprise. A split keeps the original text in both halves for rewriting. The chart marks surprises at the start of a beat and highlights gaps over 45 seconds, including the ending. **Save beats** writes a version before approval. Save edits before leaving the step.
+
 **Variations**
 
 - Each beat: the question it raises, the visual metaphor, what changes on screen, what the viewer understands, its job, rough seconds.
@@ -425,6 +436,10 @@ Every adapter converts its output to 48 kHz mono 16-bit WAV with ffmpeg, which t
 ## F12: Script editor, linter and spell-check (step 2c) (P0)
 
 **Purpose:** a tight script, written to be heard.
+
+**Built in M3d.** Approve the beat sheet, choose **Go to Script**, add optional writing notes and select **Write script**. The first line keeps the chosen opening. Click a line to edit its narration, visual, job, section, research links and story loops. Each line holds up to 400 characters. Select part of a line or use the whole line for **Listen** with a saved voice or for an AI rewrite. Accept or reject the proposed text, then **Save script** before leaving the step.
+
+**Review checks** jumps to the affected lines. Choose British or American spelling and manage custom terms in **Workspace dictionary and spelling**. Link factual lines to checked, undisputed research. The editor checks references, so review whether the source supports the actual wording yourself. Mark transitions only when they contain no claim. Fix errors, save the version and enter a reason for each remaining warning. **Approve and lock** protects the script from edits until you select **Remove script lock**.
 
 **Variations**
 

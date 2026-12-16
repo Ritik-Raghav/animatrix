@@ -9,7 +9,7 @@
 
 Animatrix runs the whole production pipeline (pitches → research → hook → beats → script → voice → word timing → animation → sound → 4K render → automated QC → publishing kit) as a web app, with the creator approving every checkpoint. It works with cloud models (Claude, OpenAI, Gemini) or fully local ones (Ollama, LM Studio).
 
-> **Status:** milestone **M0 (foundations)** is done, plus the **Blue Pencil** design system, the Home screen and the logo. See [DESIGN.md](DESIGN.md).
+> **Status** The guided workflow runs through Script review and locking (M3d). See [Features](docs/FEATURES.md) for planned stages.
 
 ## Docs
 
@@ -33,7 +33,7 @@ docs/       spec, architecture, ADRs
 
 ## Getting started
 
-Requirements: Node 24, Bun 1.4, Docker.
+Local development needs Node 24, Bun 1.4 and Docker. Install Poppler’s `pdftotext` (`poppler-utils` on Debian or Ubuntu) for PDF research and its tests. The runtime image includes it.
 
 ```bash
 cp .env.example .env      # then fill in SESSION_SECRET and ANIMATRIX_KEK (see the comments)

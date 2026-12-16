@@ -43,7 +43,7 @@ FROM ${NODE_IMAGE} AS runtime
 ENV NODE_ENV=production
 # ffmpeg converts every voice to 48 kHz WAV and decodes reference clips (F05).
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg \
+ && apt-get install -y --no-install-recommends ffmpeg poppler-utils \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 USER node
