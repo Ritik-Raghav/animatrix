@@ -1,3 +1,4 @@
+import { animationSchema } from "./animation";
 import { styleFramesSchema } from "./styleframes";
 import { narrationRequestSchema } from "./narration";
 import { scriptContentSchema, reasonsSchema } from "./script";
@@ -35,6 +36,7 @@ export const STEP_CONTENT = {
   beats: beatsContentSchema,
   script: scriptContentSchema,
   styleframes: styleFramesSchema,
+  scenes: animationSchema,
 } as const;
 
 export const versionViewSchema = z.object({

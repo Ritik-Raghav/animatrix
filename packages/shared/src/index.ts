@@ -13,4 +13,5 @@ export * from "./tools";
 export * from "./narration";
 export * from "./timeline";
 export * from "./studio";
+export * from "./animation";
 export * from "./styleframes";

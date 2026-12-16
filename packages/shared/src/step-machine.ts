@@ -18,6 +18,7 @@ export const RUNNABLE_STEPS: readonly StepKind[] = [
   "script",
   "voice",
   "styleframes",
+  "scenes",
 ];
 
 export type StepAction =
