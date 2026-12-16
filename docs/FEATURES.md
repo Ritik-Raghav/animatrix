@@ -590,6 +590,10 @@ Use **Frames** to review 8–10 key moments, or switch to all boards for a longe
 - **Preview player:** scrub, play at 0.5×/1×/2×, frame step, loop a range, per-scene low-res preview, safe-area and caption overlays.
 - Delivered in batches (intro + act 1, act 2, act 3 + outro) with review per batch.
 
+**Same flow as video-studio (16 December).** Video 4's scenes weren't templates: Claude wrote them as Remotion code, in three batches, each checked and previewed before review. Animatrix does the same. Open **Animation** after approving Style frames and press **Animate batch 1**. The Animation model chain (it needs Claude Code or Codex; API-key models can't write code here) works in the project's own Remotion workspace (`.data/animation/<project>/workspace`) with video-studio's kit (`anim`, the shot player and iris, both looks, the human rig, backdrops, readouts, the layout audit) and video 4's scenes as the reference. It may edit only `src/` and run only `./tools/check`, `./tools/still` (half-size frames it looks at) and `./tools/audit`; Claude Code runs with those permissions and nothing else, Codex in its workspace sandbox. Everything else in the folder is restored after it finishes. The worker then checks the work itself: types, the layout audit over the batch (every 6th frame) and, after up to two revision rounds with the findings, a quarter-size preview with the narration at 60 fps. Every line plays where Timing put it, after the 0.8 s lead-in, with the 1.2 s title card after the cold open and the 20 s end screen. The batches split at the section starts nearest the thirds (one batch for a Short).
+
+Review each batch on its preview: add comments pinned to a moment, then **Request changes** (the animator revises that batch only) or **Approve batch**. The next batch starts from the approved ones, and the step is approved once every batch is. Audit findings are shown, never blocking. A batch can take an hour or more of the account's plan allowance. Not built yet: the props-form scene library, code mode, the player's speed, loop and overlays, per-range re-render (F16-T05) and the static-stretch scan (F16-T04).
+
 **Tests**
 
 | ID      | Level | Test                                                                                                                                                           |
@@ -602,6 +606,13 @@ Use **Frames** to review 8–10 key moments, or switch to all boards for a longe
 | F16-T06 | E     | Bind a cue to a word from the timeline; preview jumps to that frame                                                                                            |
 | F16-T07 | E     | Player keyboard controls: Space, J/K/L, ←/→ frame step                                                                                                         |
 | F16-T08 | U     | Video 4's clock and outputs: 0.8 s lead-in, 1.2 s title card, 20 s end screen, cues within 1 frame, 4K master and 1080p proxy                                  |
+| F16-T09 | U     | Lines play after the 0.8 s lead-in, the title card follows the cold open, cues move with them, a 20 s end screen closes                                        |
+| F16-T10 | U     | Three batches at the section starts nearest the thirds, contiguous from frame 0 to the end screen; a Short in one                                              |
+| F16-T11 | U     | A review changes only batch states and comments, and only of batches with a preview                                                                            |
+| F16-T12 | E     | Comment at a moment of the batch preview, then request changes with the comments saved first                                                                   |
+| F16-T13 | E     | Approve a batch, then animate the next; the step isn't approved until every batch is                                                                           |
+| F16-T14 | E     | The first run explains the batches before animating                                                                                                            |
+| F16-T15 | I     | A batch is written in its workspace, revised against the layout audit and rendered as a preview with audio                                                     |
 
 ---
 
