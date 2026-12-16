@@ -19,6 +19,10 @@ const PITCHES: PitchSet = {
       journey: ["Gravity squeezes", "Protons repel", "Quantum tunnelling"],
       surprises: ["Most protons wait billions of years"],
       reveal: "The Sun shines because particles cheat.",
+      progress: "A thermometer falling towards the core",
+      ending: "Sunlight is a quantum accident you can feel.",
+      why: "A paradox about something everyone sees.",
+      factNotes: "Say the core is about fifteen million degrees.",
     },
   ],
 };

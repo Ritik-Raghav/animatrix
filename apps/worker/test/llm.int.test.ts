@@ -32,9 +32,19 @@ const PITCHES: PitchSet = {
     {
       title: "Why the Night Is Dark",
       hook: "If the universe is infinite, every line of sight should end on a star.",
-      journey: ["Olbers' question", "The speed of light", "An expanding universe"],
+      journey: [
+        "Olbers' question",
+        "The speed of light",
+        "The age of the stars",
+        "An expanding universe",
+        "The afterglow",
+      ],
       surprises: ["The dark sky proves the universe had a beginning"],
       reveal: "Darkness is a message from the Big Bang.",
+      progress: "A line of sight stretching outwards",
+      ending: "Every dark night is a baby picture of the universe.",
+      why: "Everyone has looked at the night sky.",
+      factNotes: "Say 'about' for the age of the universe.",
     },
   ],
 };
@@ -211,7 +221,7 @@ describe("the llm queue against real Postgres and Redis (F04-T07, F04-T20)", () 
       requestedModel: "claude-opus-5-5",
       costMicros: 14_000,
       warnings: [],
-      promptVersion: "pitches@1",
+      promptVersion: "pitches@2",
     });
     expect(result.attempts).toEqual([
       {
@@ -287,7 +297,7 @@ describe("the llm queue against real Postgres and Redis (F04-T07, F04-T20)", () 
     expect(result).toMatchObject({
       costMicros: 0,
       repaired: true,
-      warnings: ["Pitch 1 needs 3 to 6 stops."],
+      warnings: ["Pitch 1 has 1 stop; 5 to 9 fit the length."],
     });
   });
 });

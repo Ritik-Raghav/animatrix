@@ -16,6 +16,14 @@ export function researchProject() {
       n: 1,
       choice: null,
       content: {
+        idea: "By ordinary physics the Sun's core is too cool for fusion, so it shines only because protons can tunnel through a wall they can't climb.",
+        destination: "The moment two protons fuse",
+        progress: "A thermometer with fusion's mark far above the core",
+        titles: ["The Sun Shouldn't Be Shining", "The Sun Is Too Cold to Shine"],
+        thumbnails: [
+          "A thermometer stopping short of a glowing line; TOO COLD?",
+          "Two protons and a wall, one slipping through; CHEATING",
+        ],
         facts: [
           {
             claim: "The core is the hottest part of the Sun.",
@@ -40,6 +48,7 @@ export function researchProject() {
           {
             title: "Inside the Sun",
             summary: "Compare the core with the visible surface.",
+            visuals: "A dive from the surface to the core, the thermometer falling with us.",
             seconds: 180,
           },
           {

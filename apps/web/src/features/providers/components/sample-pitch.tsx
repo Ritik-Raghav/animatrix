@@ -16,6 +16,7 @@ import { usePitchJob } from "../use-pitch-job";
 import { formatCost, formatDuration, modelLabel } from "../format";
 import { field } from "./add-key-dialog";
 import { SectionHeading } from "./section-heading";
+import { PitchJourney, PitchNotes } from "../../projects/pitch-notes";
 
 const FORMATS = [
   { value: "explainer", label: "Explainer" },
@@ -237,14 +238,7 @@ function PitchCard({ registry, result, action }: OutcomeProps & { result: Sample
         <p className="max-w-[64ch] text-16 text-text">{pitch.hook}</p>
       </div>
       <div className="grid gap-5 sm:grid-cols-2">
-        <div>
-          <h4 className="type-label text-text-2">Journey</h4>
-          <ol className="mt-2 grid list-decimal gap-1 pl-5 text-14 marker:text-text-2">
-            {pitch.journey.map((stop) => (
-              <li key={stop}>{stop}</li>
-            ))}
-          </ol>
-        </div>
+        <PitchJourney pitch={pitch} />
         <div>
           <h4 className="type-label text-text-2">Surprises</h4>
           <ul className="mt-2 grid list-disc gap-1 pl-5 text-14 marker:text-text-2">
@@ -254,10 +248,7 @@ function PitchCard({ registry, result, action }: OutcomeProps & { result: Sample
           </ul>
         </div>
       </div>
-      <div>
-        <h4 className="type-label text-text-2">Reveal</h4>
-        <p className="mt-1 max-w-[64ch] text-14">{pitch.reveal}</p>
-      </div>
+      <PitchNotes pitch={pitch} />
       {action?.(pitch)}
       {result.warnings.length > 0 && (
         <ul className="grid gap-0.5 border-l-2 border-amber pl-3 text-13 text-text-2">

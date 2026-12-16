@@ -2,7 +2,7 @@ import { rewriteInputSchema } from "./script";
 import { researchInputSchema } from "./research";
 import { z } from "zod";
 import { STEP_KINDS } from "./pipeline";
-import { pitchSetSchema } from "./artefacts";
+import { pitchSchema } from "./artefacts";
 
 /*
  * The AI provider API contract (F04): request bodies the API validates and responses the web
@@ -211,7 +211,7 @@ export const fallbackAttemptSchema = z.object({
 });
 
 export const samplePitchResultSchema = z.object({
-  pitches: pitchSetSchema.shape.pitches,
+  pitches: z.array(pitchSchema),
   provider: providerId,
   /** The model that answered, which differs from `requestedModel` after a fallback. */
   model: z.string(),

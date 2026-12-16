@@ -134,7 +134,7 @@ export async function generatePitches(
     durationMs: Math.round(performance.now() - started),
     repaired: result.repaired,
     promptVersion: PITCHES_PROMPT_VERSION,
-    warnings: pitchProblems(result.data, count),
+    warnings: pitchProblems(result.data, count, data.input.format),
   };
 }
 

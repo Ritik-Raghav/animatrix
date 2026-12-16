@@ -24,6 +24,7 @@ import { registryQuery } from "../providers/api";
 import { Notice } from "../providers/components/notice";
 import { useRestoreVersion, useStepAction, versionsQuery } from "./project-api";
 import { STATE_LABEL, stateTone } from "./step-state";
+import { PitchJourney, PitchNotes } from "./pitch-notes";
 
 const DEF = Object.fromEntries(STEPS.map((s) => [s.kind, s])) as Record<
   StepKind,
@@ -128,14 +129,7 @@ function PitchDetail({ pitch }: { pitch: Pitch }) {
   return (
     <div className="grid gap-4 pb-1 pt-3 text-14">
       <div className="grid gap-4 sm:grid-cols-2">
-        <div>
-          <h4 className="type-label text-text-2">Journey</h4>
-          <ol className="mt-1.5 grid list-decimal gap-1 pl-5 marker:text-text-2">
-            {pitch.journey.map((stop) => (
-              <li key={stop}>{stop}</li>
-            ))}
-          </ol>
-        </div>
+        <PitchJourney pitch={pitch} />
         <div>
           <h4 className="type-label text-text-2">Surprises</h4>
           <ul className="mt-1.5 grid list-disc gap-1 pl-5 marker:text-text-2">
@@ -145,10 +139,7 @@ function PitchDetail({ pitch }: { pitch: Pitch }) {
           </ul>
         </div>
       </div>
-      <div>
-        <h4 className="type-label text-text-2">Reveal</h4>
-        <p className="mt-1 max-w-[68ch]">{pitch.reveal}</p>
-      </div>
+      <PitchNotes pitch={pitch} />
     </div>
   );
 }

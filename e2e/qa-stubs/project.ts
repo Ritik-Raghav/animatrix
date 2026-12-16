@@ -37,6 +37,11 @@ export const PITCHES = [
       "Without quantum mechanics, the Sun would be dark",
     ],
     reveal: "The Sun shines because protons are allowed to cheat.",
+    progress: "A thermometer down the side of the screen, with fusion's mark far above the core",
+    ending: "Every warm afternoon is quantum mechanics, felt on your skin.",
+    why: "A paradox about something everyone sees every day.",
+    factNotes:
+      "Say the core is about fifteen million degrees; tunnelling raises the odds, it doesn't guarantee fusion.",
   },
   {
     title: "Sunlight Is Older Than You Think",

@@ -5,6 +5,7 @@ import {
   researchInputSchema,
   sourceUrl,
   totalSeconds,
+  lengthNote,
   type ResearchInput,
   type ResearchContent,
   type ProjectView,
@@ -13,6 +14,7 @@ import {
 } from "@animatrix/shared";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/cn";
 import { field } from "../providers/components/add-key-dialog";
 import { Notice } from "../providers/components/notice";
 import { usePdf, type useStepAction } from "./project-api";
@@ -302,7 +304,9 @@ function Review({
   content,
   step,
   action,
+  format,
 }: {
+  format: ProjectView["brief"]["format"];
   content: ResearchContent;
   step: StepView;
   action: Props["action"];
@@ -334,11 +338,43 @@ function Review({
         }
       />
     );
+  const length = lengthNote(totalSeconds(content), format);
+  const story = [
+    ["Idea", content.idea],
+    ["Destination", content.destination],
+    ["Progress on screen", content.progress],
+  ].filter((n): n is [string, string] => Boolean(n[1]));
+  const packaging = [
+    ["Titles", content.titles],
+    ["Thumbnails", content.thumbnails],
+  ].filter((n): n is [string, string[]] => Boolean(n[1]?.length));
   return (
     <div className="grid min-w-0 gap-4 wrap-anywhere">
       {content.warnings.map((w, i) => (
         <Notice key={i}>{w}</Notice>
       ))}
+      {(story.length > 0 || packaging.length > 0) && (
+        <dl className="grid gap-4 border-b border-rule pb-4 text-14 sm:grid-cols-2">
+          {story.map(([label, text]) => (
+            <div key={label} className={label === "Idea" ? "sm:col-span-2" : undefined}>
+              <dt className="type-label text-text-2">{label}</dt>
+              <dd className={cn("mt-1 max-w-[68ch]", label === "Idea" && "text-16")}>{text}</dd>
+            </div>
+          ))}
+          {packaging.map(([label, items]) => (
+            <div key={label}>
+              <dt className="type-label text-text-2">{label}</dt>
+              <dd>
+                <ul className="mt-1 grid list-disc gap-1 pl-5 marker:text-text-2">
+                  {items.map((t) => (
+                    <li key={t}>{t}</li>
+                  ))}
+                </ul>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
       <div>
         <h3 className="text-16 font-semibold">Facts</h3>
         <p className="mt-1 text-13 text-text-2">
@@ -416,11 +452,17 @@ function Review({
             <div>
               <h4 className="font-medium">{act.title}</h4>
               <p className="mt-1 text-text-2">{act.summary}</p>
+              {act.visuals && (
+                <p className="mt-1 text-13 text-text-2">
+                  <span className="font-medium text-text">Visuals:</span> {act.visuals}
+                </p>
+              )}
             </div>
             <span className="tabular-nums">{clock(act.seconds)}</span>
           </li>
         ))}
       </ol>
+      {length && <Notice>{length}</Notice>}
       {(approved || step.state === "awaiting_review") && (
         <Button
           className="justify-self-start pointer-coarse:h-11"
@@ -442,12 +484,18 @@ function Review({
 }
 
 export function ResearchPanel(props: Props & { onOpen: (kind: StepKind) => void }) {
-  const { step, action } = props;
+  const { step, action, project } = props;
   const parsed = researchContentSchema.safeParse(step.current?.content);
   return (
     <>
       {parsed.success ? (
-        <Review key={step.version} step={step} action={action} content={parsed.data} />
+        <Review
+          key={step.version}
+          step={step}
+          action={action}
+          content={parsed.data}
+          format={project.brief.format}
+        />
       ) : step.current ? (
         <Notice tone="error">
           This version can’t be read. Restore another version or draft again.

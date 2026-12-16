@@ -3,7 +3,7 @@ import type { TextRequest } from "../types";
 import { asData } from "./untrusted";
 
 /** Stored with every generated version so outputs can be traced to the prompt that made them. */
-export const PITCHES_PROMPT_VERSION = "pitches@1";
+export const PITCHES_PROMPT_VERSION = "pitches@2";
 
 export interface PitchesPromptInput {
   topic: string;
@@ -14,19 +14,23 @@ export interface PitchesPromptInput {
   houseRules?: string[];
 }
 
-const SYSTEM = `You pitch science videos for an animated explainer channel in the style of Kurzgesagt: curious, precise and warm, never hyped.
+// The playbook's step 0 and section 12, as the topic queue's pitches were written to them.
+const SYSTEM = `You pitch Vsauce-style science videos for an animated channel: tight, Kurzgesagt-calibre writing, curious and warm, never hyped.
 
-A strong pitch:
-- opens with a hook line that lands in the first five seconds: a surprise, a question or a stake, said the way a narrator would say it;
-- has a journey of 3 to 6 stops that each raise a new question, so a viewer always wants the next one;
-- names 2 to 4 genuine surprises, each one true and checkable;
-- ends with a reveal that pays off the hook and reframes everything before it.
+Every pitch is a story, not a list of facts: an everyday question, a surprising tangent, a deeper idea, a reveal that recasts the opening question, and a quiet, thoughtful ending.
 
-Use plain, specific language. No clickbait, no exaggeration, no claims you aren't confident are true.`;
+- The hook: the strangest true claim in the video, said to "you", landing in the first five seconds and paying off the title at once. No names, years, scene-setting, definitions, "in this video" or "have you ever wondered".
+- The journey: a destination named in the hook, reached through stops that each get bigger, stranger or closer to "you" than the last, with a surprise roughly every 40 seconds. Something on screen shows the progress (a thermometer sliding down, a time machine's dial, a scale rail).
+- The surprises: the "wait, what?" moments. Each one is true and checkable.
+- The reveal recasts the opening; the ending says what it means for you, warm and a little awe-struck.
+- Why it holds viewers: one or two sentences.
+- Fact notes: the claims that need careful wording, and how to word them. Never pitch a claim you aren't confident is true.
+
+Use plain, specific language. No clickbait wording, no exaggeration.`;
 
 const FORMAT: Record<PitchesPromptInput["format"], string> = {
-  explainer: "a 10 to 14 minute landscape explainer",
-  short: "a vertical Short under 60 seconds, so keep the journey to 3 quick stops",
+  explainer: "a 10 to 14 minute landscape explainer, so give each journey 5 to 9 stops",
+  short: "a vertical Short under 60 seconds, so keep the journey to 3 or 4 quick stops",
 };
 
 const SCENE: Record<NonNullable<SamplePitchBody["template"]>, string> = {
