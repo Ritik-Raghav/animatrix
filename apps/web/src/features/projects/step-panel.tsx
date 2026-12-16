@@ -10,6 +10,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { TimingPanel } from "./timing-panel";
 import { StylePanel } from "./style-panel";
+import { AnimationPanel } from "./animation-panel";
 import { VoicePanel } from "./voice-panel";
 import { ScriptPanel } from "./script-panel";
 import { StoryPanel } from "./story-panel";
@@ -393,9 +394,11 @@ export function StepPanel({
                                 ? "Writing the script"
                                 : step.kind === "voice"
                                   ? `Preparing narration, ${step.job?.progress ?? 0}%`
-                                  : step.kind === "styleframes"
-                                    ? "Drawing models and staging boards"
-                                    : "Writing pitches"}
+                                  : step.kind === "scenes"
+                                    ? "Animating, checking frames and rendering the preview"
+                                    : step.kind === "styleframes"
+                                      ? "Drawing models and staging boards"
+                                      : "Writing pitches"}
                     </span>
                     {step.job && (
                       <span className="text-text-2">
@@ -420,6 +423,8 @@ export function StepPanel({
                   </Button>
                 </div>
               </div>
+            ) : step.kind === "scenes" ? (
+              <AnimationPanel key={step.version} {...{ step, project, onOpen, action }} />
             ) : step.kind === "styleframes" ? (
               <StylePanel {...{ step, project, onOpen, action }} />
             ) : step.kind === "timeline" ? (

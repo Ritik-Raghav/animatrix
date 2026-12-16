@@ -6,6 +6,8 @@ import { narrationSchema, type NarrationJob, type NarrationRequest } from "@anim
 import { randomUUID } from "node:crypto";
 import type { Database, Prisma } from "@animatrix/db";
 import {
+  animationSchema,
+  reviewOnly,
   styleFramesSchema,
   timelineSchema,
   validateFrames,
@@ -81,10 +83,11 @@ const STEP_STAGE: Partial<Record<StepKind, AiStage>> = {
   beats: "beats",
   script: "script",
   styleframes: "styleframes",
+  scenes: "scenes",
 };
 /** The artefact each writing step produces. */
 const ARTEFACT_OF: Partial<
-  Record<StepKind, "pitches" | "research" | "hooks" | "beats" | "script" | "styleframes">
+  Record<StepKind, "pitches" | "research" | "hooks" | "beats" | "script" | "styleframes" | "scenes">
 > = {
   pitches: "pitches",
   research: "research",
@@ -92,6 +95,7 @@ const ARTEFACT_OF: Partial<
   beats: "beats",
   script: "script",
   styleframes: "styleframes",
+  scenes: "scenes",
 };
 
 function workspaceOf(req: Request): string {
@@ -493,6 +497,14 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
           );
       }
       cli = chain.some((c) => CLI_PROVIDERS.some((p) => p === c.providerCredential.provider));
+      // Animation is written by a coding agent, as video-studio's scenes were.
+      if (
+        kind === "scenes" &&
+        !chain.some((c) => ["claudeCode", "codex"].includes(c.providerCredential.provider))
+      )
+        throw HttpError.conflict(
+          "Animation needs Claude Code or Codex in Step models: the model writes the scenes as code.",
+        );
       if (cli) requireHost(req);
     }
     const step = row.steps.find((s) => s.kind === kind)!;
@@ -583,6 +595,24 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
       .set("Cache-Control", "private, no-store")
       .sendFile(deps.storage.path(file), { dotfiles: "allow" });
   });
+  router.get(
+    "/workspaces/:workspaceId/projects/:projectId/animation/preview/:batch",
+    async (req, res) => {
+      const row = await project(workspaceOf(req), req.params.projectId);
+      const animation = animationSchema.safeParse(
+        row.steps.find((s) => s.kind === "scenes")?.artefacts[0]?.currentVersion?.content,
+      ).data;
+      const index = Number(req.params.batch) - 1;
+      const key = animation?.batches[index]?.preview;
+      if (!key || !deps.storage) throw HttpError.notFound("No preview for that batch yet.");
+      if (!(await deps.storage.exists(key)))
+        throw HttpError.notFound("The preview file is missing.");
+      res
+        .set("Cache-Control", "private, no-store")
+        .type("video/mp4")
+        .sendFile(deps.storage.path(key), { dotfiles: "allow" });
+    },
+  );
   router.post(`${stepPath}/run`, async (req, res) => {
     const workspaceId = workspaceOf(req);
     const row = await project(workspaceId, req.params.projectId);
@@ -619,6 +649,11 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
       checkFrames(row, current?.content).boards.some((b) => b.review === "changes")
     )
       throw HttpError.conflict("Resolve requested frame changes before approving the look.");
+    if (
+      kind === "scenes" &&
+      animationSchema.parse(current?.content).batches.some((b) => b.review !== "approved")
+    )
+      throw HttpError.conflict("Approve every batch before approving the animation.");
     const reviewed =
       kind === "voice"
         ? reviewAudio(row, body.reasons ?? {})
@@ -736,6 +771,15 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
       return;
     }
     if (kind === "styleframes") checkFrames(row, content);
+    if (kind === "scenes") {
+      // The creator reviews batches; only the writer changes previews and findings.
+      const before = animationSchema.safeParse(
+        row.steps.find((s) => s.kind === "scenes")?.artefacts[0]?.currentVersion?.content,
+      ).data;
+      const after = animationSchema.safeParse(content).data;
+      if (!before || !after || !reviewOnly(before, after))
+        throw HttpError.conflict("Only batch reviews and comments can be changed here.");
+    }
     const schema =
       kind === "voice" && parentId
         ? narrationSchema
