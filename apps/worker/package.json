@@ -16,6 +16,7 @@
   "dependencies": {
     "@animatrix/ai": "workspace:*",
     "@animatrix/db": "workspace:*",
+    "@animatrix/renderer": "workspace:*",
     "@animatrix/shared": "workspace:*",
     "@animatrix/tts": "workspace:*",
     "bullmq": "6.7.14",

@@ -102,6 +102,8 @@ export const workerEnvSchema = baseEnvSchema.extend({
   PIPELINE_PYTHON: z.string().trim().default("python3"),
   /** Optional local video-studio voice2.py used for Qwen narration. */
   ANIMATRIX_VOICE2: z.string().trim().optional(),
+  /** A headless Chrome for Animation renders; Remotion downloads its own when unset. */
+  ANIMATRIX_CHROME: z.string().trim().optional(),
   /** services/pipeline-py; found from the repository root when unset. */
   PIPELINE_DIR: z.string().trim().default(""),
 });

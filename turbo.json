@@ -23,7 +23,8 @@
     },
     "test:int": {
       "dependsOn": ["^build", "generate"],
-      "cache": false
+      "cache": false,
+      "passThroughEnv": ["ANIMATRIX_CHROME"]
     },
     "generate": {
       "outputs": ["src/generated/**"]

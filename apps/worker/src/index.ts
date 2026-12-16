@@ -23,7 +23,12 @@ const worker = await startWorker({
   logger,
   version: APP_VERSION,
   ...(env.WORKER_ID ? { workerId: env.WORKER_ID } : {}),
-  llm: { db, keyring, localUrls: { ollama: env.OLLAMA_URL, lmstudio: env.LMSTUDIO_URL } },
+  llm: {
+    db,
+    keyring,
+    localUrls: { ollama: env.OLLAMA_URL, lmstudio: env.LMSTUDIO_URL },
+    files: { dataDir: pipelineConfig(env).dataDir, chrome: env.ANIMATRIX_CHROME || null },
+  },
   tts: {
     pipeline: pipelineConfig(env),
     db,

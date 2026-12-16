@@ -22,6 +22,8 @@ export interface LlmWorkerDeps {
   fetch?: typeof fetch;
   /** Progress write interval for downloads and checks (tests shorten it). */
   tickMs?: number;
+  /** Shared files and the renderer's Chrome, for Animation (F16). */
+  files?: { dataDir: string; chrome: string | null };
 }
 
 export interface StartWorkerOptions {
