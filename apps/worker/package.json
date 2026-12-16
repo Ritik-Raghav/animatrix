@@ -19,7 +19,9 @@
     "@animatrix/shared": "workspace:*",
     "@animatrix/tts": "workspace:*",
     "bullmq": "6.7.14",
+    "htmlparser2": "10.1.0",
     "ioredis": "6.2.0",
+    "ipaddr.js": "2.5.0",
     "pino": "10.4.0",
     "zod": "4.6.7"
   },
