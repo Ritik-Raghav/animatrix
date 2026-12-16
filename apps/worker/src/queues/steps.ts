@@ -1,3 +1,4 @@
+import { generateFrames } from "./styleframes";
 import { generateScript } from "./script";
 import { generateStory } from "./story";
 import { generateResearch } from "./research";
@@ -66,6 +67,7 @@ export async function runStep(deps: StepRunDeps, data: StepData, signal: AbortSi
       data.step !== "research" &&
       data.step !== "hooks" &&
       data.step !== "beats" &&
+      data.step !== "styleframes" &&
       data.step !== "script"
     )
       throw new Error(`The ${data.step} step has no runner yet.`);
@@ -75,13 +77,15 @@ export async function runStep(deps: StepRunDeps, data: StepData, signal: AbortSi
     });
     const brief = projectBriefSchema.parse(project.brief);
     const result =
-      data.step === "script"
-        ? await generateScript(deps, data, brief, signal)
-        : data.step === "hooks" || data.step === "beats"
-          ? await generateStory(deps, data, data.step, brief, signal)
-          : data.step === "research"
-            ? await generateResearch(deps, data, brief, signal)
-            : await writePitches(deps, data, brief, signal);
+      data.step === "styleframes"
+        ? await generateFrames(deps, data, brief.format === "short", signal)
+        : data.step === "script"
+          ? await generateScript(deps, data, brief, signal)
+          : data.step === "hooks" || data.step === "beats"
+            ? await generateStory(deps, data, data.step, brief, signal)
+            : data.step === "research"
+              ? await generateResearch(deps, data, brief, signal)
+              : await writePitches(deps, data, brief, signal);
     await saveDraft(db, data, result);
     await publish("awaiting_review");
     return "pitches" in result ? result : null;
@@ -89,15 +93,17 @@ export async function runStep(deps: StepRunDeps, data: StepData, signal: AbortSi
     if (err instanceof Cancelled) return null;
     const error = describeFailure(
       err,
-      data.step === "script"
-        ? "Script"
-        : data.step === "hooks"
-          ? "Hook lab"
-          : data.step === "beats"
-            ? "Beat sheet"
-            : data.step === "research"
-              ? "Research"
-              : "Pitches",
+      data.step === "styleframes"
+        ? "Style frames"
+        : data.step === "script"
+          ? "Script"
+          : data.step === "hooks"
+            ? "Hook lab"
+            : data.step === "beats"
+              ? "Beat sheet"
+              : data.step === "research"
+                ? "Research"
+                : "Pitches",
     );
     if (error.code === "internal") deps.logger.error({ err, jobId: data.jobId }, "step crashed");
     await db.$transaction([
@@ -122,6 +128,7 @@ async function saveDraft(
     | Awaited<ReturnType<typeof generatePitches>>
     | Awaited<ReturnType<typeof generateResearch>>
     | Awaited<ReturnType<typeof generateStory>>
+    | Awaited<ReturnType<typeof generateFrames>>
     | Awaited<ReturnType<typeof generateScript>>,
 ) {
   await db.$transaction(async (tx) => {

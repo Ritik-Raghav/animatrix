@@ -1,3 +1,5 @@
+import { styleFramesSchema } from "./styleframes";
+import { narrationRequestSchema } from "./narration";
 import { scriptContentSchema, reasonsSchema } from "./script";
 import { hooksContentSchema, beatsContentSchema } from "./story";
 import { researchInputSchema, researchContentSchema } from "./research";
@@ -32,6 +34,7 @@ export const STEP_CONTENT = {
   hooks: hooksContentSchema,
   beats: beatsContentSchema,
   script: scriptContentSchema,
+  styleframes: styleFramesSchema,
 } as const;
 
 export const versionViewSchema = z.object({
@@ -108,6 +111,7 @@ export const updateProjectBodySchema = z
 
 const versioned = z.object({ version: z.number().int().min(0) });
 export const runStepBodySchema = versioned.extend({
+  narration: narrationRequestSchema.optional(),
   note: z.string().trim().max(1000).optional(),
   research: researchInputSchema.optional(),
   /** Pitches only: how many to write. */

@@ -4,6 +4,10 @@ import { fileURLToPath } from "node:url";
 import type { AdapterOptions, LlmAdapter, LlmProviderId } from "@animatrix/ai";
 import { createPrismaClient, type Database } from "@animatrix/db";
 import {
+  scriptContentSchema,
+  styleFramesSchema,
+  makeTimeline,
+  timingDefaults,
   eventsChannel,
   initialStates,
   HOOK_TYPES,
@@ -48,100 +52,131 @@ const writer = (provider: LlmProviderId, _options: AdapterOptions = {}): LlmAdap
         usage: { inputTokens: 20, outputTokens: 3 },
       });
     },
-    generateStructured: async (req: { system?: string; messages: { content: string }[] }) => {
+    generateStructured: async (req: {
+      model: string;
+      system?: string;
+      messages: { content: string }[];
+    }) => {
       lastPrompt = req.messages.map((m) => m.content).join("\n");
       const count = Number(/Write (\d+) distinct pitches/.exec(lastPrompt)?.[1] ?? 1);
       await new Promise((r) => setTimeout(r, delayMs));
       return {
-        data:
-          req.system?.startsWith("Write narration") || req.system?.startsWith("Revise this script")
+        data: req.system?.startsWith("Art-direct")
+          ? {
+              direction: "Crisp solar diagrams",
+              models: [
+                {
+                  name: "Star",
+                  layers: Array.from({ length: 3 }, () => ({
+                    d: "M10 10L100 20L90 80Z",
+                    colour: "accent",
+                    stroke: 0,
+                  })),
+                },
+              ],
+            }
+          : req.system?.startsWith("Stage the supplied")
             ? {
-                promise: "Why stars shine",
-                lines: [
-                  {
-                    beat: 3,
-                    act: "Act one",
-                    text: "Stars shine.",
-                    jobs: ["answer"],
-                    facts: [1],
-                    transition: false,
-                    opens: "",
-                    closes: "",
-                  },
-                ],
-                ...(req.system.startsWith("Revise")
-                  ? { notes: [{ line: 0, code: "TOO-SHORT", note: "A test script." }] }
-                  : {}),
+                boards: Array.from(
+                  { length: lastPrompt.includes("Zoom into the core") ? 1 : 8 },
+                  () => ({
+                    title: lastPrompt.includes("Zoom into the core") ? "Core" : "Star",
+                    label: "",
+                    motion: "push",
+                    treatment: "neon",
+                    objects: [{ model: 0, size: 60, angle: 0, x: 50, y: 50 }],
+                  }),
+                ),
               }
-            : req.system?.startsWith("Cut unnecessary")
-              ? { text: "Light." }
-              : req.system?.includes("genuinely different cold opens")
-                ? {
-                    hooks: HOOK_TYPES.map((type) => ({
-                      type,
-                      promise: `${type} promise`,
-                      lines: [
-                        { text: type, visual: "Look", jobs: ["surprise"] },
-                        {
-                          text: "Why does it shine?",
-                          visual: "Zoom, then the title card",
-                          jobs: ["question"],
-                        },
-                      ],
-                      why: "Strange.",
-                      risk: "Plain.",
-                    })),
-                  }
-                : req.system?.includes("Design the whole video as beats")
+            : req.system?.startsWith("Write narration") ||
+                req.system?.startsWith("Revise this script")
+              ? {
+                  promise: "Why stars shine",
+                  lines: [
+                    {
+                      beat: 3,
+                      act: "Act one",
+                      text: "Stars shine.",
+                      jobs: ["answer"],
+                      facts: [1],
+                      transition: false,
+                      opens: "",
+                      closes: "",
+                    },
+                  ],
+                  ...(req.system.startsWith("Revise")
+                    ? { notes: [{ line: 0, code: "TOO-SHORT", note: "A test script." }] }
+                    : {}),
+                }
+              : req.system?.startsWith("Cut unnecessary")
+                ? { text: "Light." }
+                : req.system?.includes("genuinely different cold opens")
                   ? {
-                      visualLanguage: [{ element: "The Sun", rule: "Always gold" }],
-                      coldOpen: [
-                        {
-                          question: "Already?",
-                          change: "Zoom",
-                          takeaway: "Hot",
-                          onScreen: "",
-                          hero: true,
-                        },
-                      ],
-                      beats: [
-                        {
-                          act: "Act one",
-                          question: "Why?",
-                          visual: "Star",
-                          change: "Zoom",
-                          takeaway: "Hot",
-                          jobs: ["answer"],
-                          seconds: 40,
-                          onScreen: "",
-                          hero: false,
-                        },
-                      ],
-                    }
-                  : lastPrompt.includes("<material>")
-                    ? {
-                        facts: [
+                      hooks: HOOK_TYPES.map((type) => ({
+                        type,
+                        promise: `${type} promise`,
+                        lines: [
+                          { text: type, visual: "Look", jobs: ["surprise"] },
                           {
-                            source: 1,
-                            claim: "Heat",
-                            quote: "The core is extremely hot",
-                            value: "",
-                            confidence: "high",
+                            text: "Why does it shine?",
+                            visual: "Zoom, then the title card",
+                            jobs: ["question"],
                           },
                         ],
-                        idea: "Stars are slow fires.",
-                        destination: "The core",
-                        progress: "A depth gauge",
-                        titles: ["Why Stars Shine"],
-                        thumbnails: ["A glowing core; WHY SHINE?"],
-                        acts: [
-                          { title: "Start", summary: "Light", visuals: "Glow", seconds: 300 },
-                          { title: "End", summary: "Heat", visuals: "Core", seconds: 340 },
+                        why: "Strange.",
+                        risk: "Plain.",
+                      })),
+                    }
+                  : req.system?.includes("Design the whole video as beats")
+                    ? {
+                        visualLanguage: [{ element: "The Sun", rule: "Always gold" }],
+                        coldOpen: [
+                          {
+                            question: "Already?",
+                            change: "Zoom",
+                            takeaway: "Hot",
+                            onScreen: "",
+                            hero: true,
+                          },
+                        ],
+                        beats: [
+                          {
+                            act: "Act one",
+                            question: "Why?",
+                            visual: "Star",
+                            change: "Zoom",
+                            takeaway: "Hot",
+                            jobs: ["answer"],
+                            seconds: 40,
+                            onScreen: "",
+                            hero: false,
+                          },
                         ],
                       }
-                    : { pitches: Array.from({ length: count }, (_, i) => pitch(i + 1)) },
+                    : lastPrompt.includes("<material>")
+                      ? {
+                          facts: [
+                            {
+                              source: 1,
+                              claim: "Heat",
+                              quote: "The core is extremely hot",
+                              value: "",
+                              confidence: "high",
+                            },
+                          ],
+                          idea: "Stars are slow fires.",
+                          destination: "The core",
+                          progress: "A depth gauge",
+                          titles: ["Why Stars Shine"],
+                          thumbnails: ["A glowing core; WHY SHINE?"],
+                          acts: [
+                            { title: "Start", summary: "Light", visuals: "Glow", seconds: 300 },
+                            { title: "End", summary: "Heat", visuals: "Core", seconds: 340 },
+                          ],
+                        }
+                      : { pitches: Array.from({ length: count }, (_, i) => pitch(i + 1)) },
         usage: { inputTokens: 300, outputTokens: 900 },
-        model: "granite4.2:3b",
+        model: req.model,
         repaired: false,
       };
     },
@@ -189,13 +224,13 @@ describe("pipeline steps on the llm queue (M3a, F08)", () => {
         fallbackOrder: 0,
       },
     });
-    for (const stage of ["hooks", "beats", "script"] as const)
+    for (const stage of ["hooks", "beats", "script", "styleframes"] as const)
       await db.stageModelSetting.create({
         data: {
           workspaceId: WORKSPACE,
           stage,
           providerCredentialId: provider.id,
-          model: "granite4.2:3b",
+          model: stage === "styleframes" ? "art-model" : "granite4.2:3b",
           fallbackOrder: 0,
         },
       });
@@ -324,7 +359,7 @@ describe("pipeline steps on the llm queue (M3a, F08)", () => {
       });
       if (!account) {
         await db.step.update({ where: { id: target.id }, data: { state: "approved" } });
-        for (const kind of ["hooks", "beats", "script"] as const) {
+        for (const kind of ["hooks", "beats", "script", "styleframes"] as const) {
           const current = await db.step.update({
             where: { projectId_kind: { projectId: project.id, kind } },
             data: { state: "queued" },
@@ -347,7 +382,44 @@ describe("pipeline steps on the llm queue (M3a, F08)", () => {
           const v = await db.artefactVersion.findFirstOrThrow({
             where: { artefact: { stepId: current.id } },
           });
-          if (kind === "hooks") {
+          if (kind === "styleframes") {
+            expect(v.modelUsed).toBe("art-model");
+            const style = styleFramesSchema.parse(v.content);
+            expect(style.look).toBe("mixed");
+            expect(style.boards[0]?.treatment).toBe("neon");
+            expect(style.boards).toHaveLength(8);
+            expect(style.models[0]?.name).toBe("Star");
+            style.boards[0]!.comment = "Zoom into the core";
+            style.boards[0]!.review = "changes";
+            style.boards[1]!.review = "approved";
+            await db.artefactVersion.update({ where: { id: v.id }, data: { content: style } });
+            const redo = randomUUID();
+            await db.step.update({ where: { id: current.id }, data: { state: "queued" } });
+            await db.job.create({
+              data: { id: redo, stepId: current.id, queue: "llm", kind: "step_run" },
+            });
+            const revision = await queue.add(
+              "step_run",
+              {
+                kind: "step_run",
+                step: kind,
+                stepId: current.id,
+                projectId: project.id,
+                workspaceId: WORKSPACE,
+                jobId: redo,
+                note: "Revise marked frames",
+              },
+              { jobId: redo },
+            );
+            await revision.waitUntilFinished(events, 15000);
+            const saved = await db.artefactVersion.findFirstOrThrow({
+              where: { artefactId: v.artefactId, n: 2 },
+            });
+            const revised = styleFramesSchema.parse(saved.content);
+            expect(revised.boards[0]).toMatchObject({ title: "Core", review: "pending" });
+            expect(revised.boards.slice(1)).toEqual(style.boards.slice(1));
+            expect(revised.models).toEqual(style.models);
+          } else if (kind === "hooks") {
             await db.artefactVersion.update({ where: { id: v.id }, data: { choice: 3 } });
             await db.step.update({ where: { id: current.id }, data: { state: "approved" } });
           } else if (kind === "beats") {
@@ -401,6 +473,32 @@ describe("pipeline steps on the llm queue (M3a, F08)", () => {
               { text: "Light." },
             );
             expect(await db.artefactVersion.count({ where: { artefactId: v.artefactId } })).toBe(1);
+            const script = scriptContentSchema.parse(v.content);
+            const audio = {
+              buildId: randomUUID(),
+              duration: 6,
+              lines: script.lines.map((l, i) => ({
+                id: l.id,
+                start: i * 2,
+                duration: 2,
+                words: [{ w: "shine", s: 0.2, e: 0.7 }],
+                warnings: [],
+              })),
+            };
+            const timing = await db.step.update({
+              where: { projectId_kind: { projectId: project.id, kind: "timeline" } },
+              data: { state: "approved" },
+            });
+            const art = await db.artefact.create({ data: { kind: "timeline", stepId: timing.id } });
+            const map = await db.artefactVersion.create({
+              data: {
+                artefactId: art.id,
+                createdBy: "user",
+                n: 1,
+                content: makeTimeline(audio, script, timingDefaults(audio)),
+              },
+            });
+            await db.artefact.update({ where: { id: art.id }, data: { currentVersionId: map.id } });
           }
         }
       }

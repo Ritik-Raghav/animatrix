@@ -1,5 +1,8 @@
 import {
   pdfPagesSchema,
+  type StyleFrames,
+  type TimingEdits,
+  type NarrationRequest,
   type ResearchInput,
   type ResearchContent,
   type BeatsContent,
@@ -93,7 +96,8 @@ export function useStepAction(projectId: string) {
         note?: string;
         count?: number;
         research?: ResearchInput;
-        content?: ResearchContent | BeatsContent | ScriptContent;
+        narration?: NarrationRequest;
+        content?: ResearchContent | BeatsContent | ScriptContent | TimingEdits | StyleFrames;
         reasons?: Record<string, string>;
       };
     }) => {

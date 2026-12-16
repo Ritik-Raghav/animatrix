@@ -16,6 +16,8 @@ export const RUNNABLE_STEPS: readonly StepKind[] = [
   "hooks",
   "beats",
   "script",
+  "voice",
+  "styleframes",
 ];
 
 export type StepAction =
@@ -52,6 +54,9 @@ const BUSY: readonly StepState[] = ["queued", "running"];
 /** The step's own next state, or null when the action isn't allowed from where it is. */
 export function next(step: StepSnapshot, action: StepAction): StepState | null {
   const { state } = step;
+  if (step.kind === "timeline") {
+    return action === "edit" && ["ready", "approved", "stale"].includes(state) ? "approved" : null;
+  }
   switch (action) {
     case "run":
       return ["ready", "failed", "awaiting_review", "stale", "approved"].includes(state)
@@ -130,6 +135,8 @@ export function plan(
   if (!to) return { code: "not_allowed", message: NOT_ALLOWED[action](kind, step.state) };
 
   const upstream = ordered[index - 1];
+  if (kind === "timeline" && upstream?.state !== "locked")
+    return { code: "blocked", message: "Lock Voice before editing timing." };
   if (action === "run" && upstream && !DONE.includes(upstream.state))
     return {
       code: "blocked",
@@ -140,7 +147,10 @@ export function plan(
   const later = ordered.slice(index + 1);
 
   // An approved input is about to change: later work goes stale, or back to waiting.
-  const invalidates = (DONE.includes(step.state) && !DONE.includes(to)) || action === "unlock";
+  const invalidates =
+    (kind === "timeline" && action === "edit") ||
+    (DONE.includes(step.state) && !DONE.includes(to)) ||
+    action === "unlock";
   if (invalidates) {
     const busy = later.find((s) => BUSY.includes(s.state));
     if (busy)
@@ -149,14 +159,27 @@ export function plan(
         message: `${label(busy.kind)} is running on this input. Wait for it or cancel it first.`,
       };
     for (const s of later) {
-      const target: StepState = s.hasDraft ? "stale" : "blocked";
+      const target: StepState = s.hasDraft
+        ? "stale"
+        : kind === "timeline" && s === later[0]
+          ? "ready"
+          : "blocked";
       if (s.state !== target) changes.push({ kind: s.kind, from: s.state, to: target });
     }
   }
 
   // Approval opens the next step.
   const following = later[0];
-  if (DONE.includes(to) && following?.state === "blocked")
+  if (kind === "voice" && to === "locked" && following?.kind === "timeline") {
+    changes.push({ kind: "timeline", from: following.state, to: "approved" });
+    const style = later[1];
+    if (style?.state === "blocked")
+      changes.push({ kind: style.kind, from: "blocked", to: "ready" });
+  } else if (
+    DONE.includes(to) &&
+    following?.state === "blocked" &&
+    !changes.some((c) => c.kind === following.kind)
+  )
     changes.push({ kind: following.kind, from: "blocked", to: "ready" });
 
   return { changes };

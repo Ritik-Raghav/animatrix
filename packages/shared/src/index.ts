@@ -10,3 +10,7 @@ export * from "./research";
 export * from "./story";
 export * from "./script";
 export * from "./tools";
+export * from "./narration";
+export * from "./timeline";
+export * from "./studio";
+export * from "./styleframes";

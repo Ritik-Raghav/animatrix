@@ -1,6 +1,14 @@
+import { writeTiming } from "./timing";
+import { saveRecording } from "./recording";
+import { narrationJob, reviewAudio, source } from "./narration";
+import type { LocalStorage } from "@animatrix/shared/storage";
+import { narrationSchema, type NarrationJob, type NarrationRequest } from "@animatrix/shared";
 import { randomUUID } from "node:crypto";
 import type { Database, Prisma } from "@animatrix/db";
 import {
+  styleFramesSchema,
+  timelineSchema,
+  validateFrames,
   approveStepBodySchema,
   rewriteInputSchema,
   spellInputSchema,
@@ -30,6 +38,8 @@ import {
   type JobListItem,
   type StepAction,
   type StepKind,
+  readStageChain,
+  type AiStage,
   type StudioEvent,
   type TopicItem,
 } from "@animatrix/shared";
@@ -54,6 +64,8 @@ export interface ProjectRouteDeps {
   db: Database;
   mode: "full" | "demo";
   enqueue: EnqueueLlmJob;
+  enqueueVoice?: (job: NarrationJob) => Promise<void>;
+  storage?: LocalStorage;
   events: EventBus;
   /** How often the SSE stream sends a keep-alive comment. */
   heartbeatMs?: number;
@@ -62,22 +74,24 @@ export interface ProjectRouteDeps {
 const uuid = z.uuid();
 const LABEL = Object.fromEntries(STEPS.map((s) => [s.kind, s.label])) as Record<StepKind, string>;
 /** The stage whose model runs each step (AI providers → Step models). */
-const STEP_STAGE: Partial<Record<StepKind, StepKind>> = {
+const STEP_STAGE: Partial<Record<StepKind, AiStage>> = {
   pitches: "pitches",
   research: "research",
   hooks: "hooks",
   beats: "beats",
   script: "script",
+  styleframes: "styleframes",
 };
 /** The artefact each writing step produces. */
 const ARTEFACT_OF: Partial<
-  Record<StepKind, "pitches" | "research" | "hooks" | "beats" | "script">
+  Record<StepKind, "pitches" | "research" | "hooks" | "beats" | "script" | "styleframes">
 > = {
   pitches: "pitches",
   research: "research",
   hooks: "hooks",
   beats: "beats",
   script: "script",
+  styleframes: "styleframes",
 };
 
 function workspaceOf(req: Request): string {
@@ -140,6 +154,15 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
    * Applies a state-machine action to a project inside one transaction. The step's version
    * must match what the caller saw, so two approvals can't both win (F07-T07).
    */
+  function checkFrames(row: ProjectRow, content: unknown) {
+    const step = row.steps.find((s) => s.kind === "timeline");
+    const version = step?.artefacts[0]?.currentVersion;
+    if (!version || step?.state !== "approved") throw HttpError.conflict("Save timing first.");
+    const frames = styleFramesSchema.parse(content);
+    if (!validateFrames(frames, timelineSchema.parse(version.content), version.id))
+      throw HttpError.conflict("The timing changed. Generate frames from the new timing.");
+    return frames;
+  }
   async function act(
     tx: Prisma.TransactionClient,
     row: ProjectRow,
@@ -415,6 +438,7 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
       version: number;
       note?: string | undefined;
       count?: number | undefined;
+      narration?: NarrationRequest | undefined;
       research?: ResearchInput | undefined;
     },
   ) {
@@ -427,7 +451,20 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
     }
     const auto = kind === "research" ? body.research?.autoProvider : undefined;
     let cli = Boolean(auto);
-    if (auto) {
+    const jobId = randomUUID();
+    const audio =
+      kind === "voice"
+        ? await narrationJob(db, row, body.narration ?? { mode: "generate", takes: 5 }, jobId)
+        : null;
+    if (audio) {
+      if (audio.request.mode === "recording") {
+        const base = "voice/" + row.id + "/recordings/" + source(row).id + "/";
+        for (const id of audio.request.recordingIds)
+          if (!(await deps.storage?.exists(base + id)))
+            throw HttpError.validation([], "Upload the recording for this script first.");
+      }
+      if (!deps.enqueueVoice) throw HttpError.unavailable("The voice queue is unavailable.");
+    } else if (auto) {
       requireHost(req);
       const connected = await db.providerCredential.findFirst({
         where: { workspaceId, provider: auto, kind: "llm" },
@@ -439,13 +476,15 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
         );
     } else {
       const stage = STEP_STAGE[kind]!;
-      const chain = await db.stageModelSetting.findMany({
-        where: { workspaceId, stage },
-        orderBy: { fallbackOrder: "asc" },
-        select: { providerCredential: { select: { provider: true } } },
-      });
+      const chain = await readStageChain(stage, (key) =>
+        db.stageModelSetting.findMany({
+          where: { workspaceId, stage: key },
+          orderBy: { fallbackOrder: "asc" },
+          select: { providerCredential: { select: { provider: true } } },
+        }),
+      );
       if (!chain.length)
-        throw HttpError.conflict(`Choose a model for ${LABEL[kind]} on AI providers first.`);
+        throw HttpError.conflict(`Choose a model for ${LABEL[stage]} on AI providers first.`);
       if (kind === "research") {
         if (!body.research) throw HttpError.validation([], "Add research sources first.");
         if (body.research.search && chain[0]?.providerCredential.provider !== "gemini")
@@ -457,33 +496,34 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
       if (cli) requireHost(req);
     }
     const step = row.steps.find((s) => s.kind === kind)!;
-    const jobId = randomUUID();
     await db.$transaction(async (tx) => {
       await act(tx, row, kind, action, body.version);
       await tx.job.create({
         data: {
           id: jobId,
           stepId: step.id,
-          queue: "llm",
-          kind: "step_run",
+          queue: audio ? "tts" : "llm",
+          kind: audio ? "narration" : "step_run",
           requestId: req.requestId,
           ...(idempotencyKey ? { idempotencyKey } : {}),
         },
       });
     });
     try {
-      await deps.enqueue({
-        kind: "step_run",
-        jobId,
-        workspaceId,
-        projectId: row.id,
-        stepId: step.id,
-        step: kind,
-        ...(body.note ? { note: body.note } : {}),
-        ...(kind === "research" && body.research ? { research: body.research } : {}),
-        ...(body.count ? { count: body.count } : {}),
-        ...(cli ? { allowCli: true as const } : {}),
-      });
+      if (audio) await deps.enqueueVoice!(audio);
+      else
+        await deps.enqueue({
+          kind: "step_run",
+          jobId,
+          workspaceId,
+          projectId: row.id,
+          stepId: step.id,
+          step: kind,
+          ...(body.note ? { note: body.note } : {}),
+          ...(kind === "research" && body.research ? { research: body.research } : {}),
+          ...(body.count ? { count: body.count } : {}),
+          ...(cli ? { allowCli: true as const } : {}),
+        });
     } catch {
       const error = { code: "queue", message: "The job queue isn't reachable." };
       await db.$transaction([
@@ -511,6 +551,38 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
     return jobId;
   }
 
+  router.post("/workspaces/:workspaceId/projects/:projectId/voice/recordings", async (req, res) => {
+    const row = await project(workspaceOf(req), req.params.projectId);
+    const script = source(row);
+    if (!deps.storage) throw HttpError.unavailable("Recording storage is unavailable.");
+    const recordingId = randomUUID();
+    await saveRecording(
+      req,
+      deps.storage,
+      "voice/" + row.id + "/recordings/" + script.id + "/" + recordingId,
+    );
+    res.status(201).json({ recordingId });
+  });
+  router.get("/workspaces/:workspaceId/projects/:projectId/voice/audio/:file", async (req, res) => {
+    const row = await project(workspaceOf(req), req.params.projectId);
+    const audio = narrationSchema.safeParse(
+      row.steps.find((s) => s.kind === "voice")?.artefacts[0]?.currentVersion?.content,
+    ).data;
+    const name = req.params.file;
+    if (!audio || !deps.storage) throw HttpError.notFound("No narration yet.");
+    const key =
+      name === "narration.wav" || name === "narration.mp3"
+        ? audio.buildId + "/" + name
+        : audio.tracks.some((t) => t.takes.some((x) => x.id + ".wav" === name))
+          ? "takes/" + name
+          : null;
+    if (!key) throw HttpError.notFound("No such take.");
+    const file = "voice/" + row.id + "/" + key;
+    if (!(await deps.storage.exists(file))) throw HttpError.notFound("The audio file is missing.");
+    res
+      .set("Cache-Control", "private, no-store")
+      .sendFile(deps.storage.path(file), { dotfiles: "allow" });
+  });
   router.post(`${stepPath}/run`, async (req, res) => {
     const workspaceId = workspaceOf(req);
     const row = await project(workspaceId, req.params.projectId);
@@ -542,10 +614,17 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
     const body = approveStepBodySchema.parse(req.body);
     const step = row.steps.find((s) => s.kind === kind)!;
     const current = step.artefacts[0]?.currentVersion;
+    if (
+      kind === "styleframes" &&
+      checkFrames(row, current?.content).boards.some((b) => b.review === "changes")
+    )
+      throw HttpError.conflict("Resolve requested frame changes before approving the look.");
     const reviewed =
-      kind === "script" && current
-        ? await checkApproval(db, workspaceId, row, current.content, body.reasons ?? {})
-        : null;
+      kind === "voice"
+        ? reviewAudio(row, body.reasons ?? {})
+        : kind === "script" && current
+          ? await checkApproval(db, workspaceId, row, current.content, body.reasons ?? {})
+          : null;
     const pick = STEPS.find((s) => s.kind === kind)!.checkpoint === "pick";
     let title: string | undefined;
     if (pick && current) {
@@ -571,6 +650,7 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
             choice: pick ? (body.choice ?? null) : null,
           },
         });
+      if (kind === "voice") await writeTiming(tx, row);
       // Picking a pitch names the video.
       if (title)
         await tx.project.update({ where: { id: row.id }, data: { title: title.slice(0, 120) } });
@@ -647,7 +727,19 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
     note: string | null,
     parentId: string | null,
   ) {
-    const schema = (STEP_CONTENT as Partial<Record<StepKind, z.ZodType>>)[kind];
+    if (kind === "timeline") {
+      await db.$transaction(async (tx) => {
+        await act(tx, row, kind, "edit", expected);
+        await writeTiming(tx, row, { content, note, parentId });
+      });
+      void publish(workspaceId, { type: "step", projectId: row.id, step: kind, state: "approved" });
+      return;
+    }
+    if (kind === "styleframes") checkFrames(row, content);
+    const schema =
+      kind === "voice" && parentId
+        ? narrationSchema
+        : (STEP_CONTENT as Partial<Record<StepKind, z.ZodType>>)[kind];
     if (!schema) throw HttpError.conflict(`${LABEL[kind]} can't be edited yet.`);
     if (kind === "beats") {
       // The cold open's beats are the chosen hook's lines and stay as written. The length and
@@ -674,7 +766,9 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
       await act(tx, row, kind, "edit", expected);
       const artefact =
         step.artefacts[0] ??
-        (await tx.artefact.create({ data: { stepId: step.id, kind: ARTEFACT_OF[kind]! } }));
+        (await tx.artefact.create({
+          data: { stepId: step.id, kind: kind === "voice" ? "voice" : ARTEFACT_OF[kind]! },
+        }));
       const last = await tx.artefactVersion.aggregate({
         where: { artefactId: artefact.id },
         _max: { n: true },

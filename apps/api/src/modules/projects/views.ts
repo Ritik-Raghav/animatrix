@@ -52,7 +52,7 @@ function toStepView(step: ProjectRow["steps"][number]): StepView {
     lockedAt: step.lockedAt?.toISOString() ?? null,
     staleReason: step.staleReason,
     updatedAt: step.updatedAt.toISOString(),
-    runnable: RUNNABLE_STEPS.includes(step.kind),
+    runnable: step.kind === "timeline" || RUNNABLE_STEPS.includes(step.kind),
     artefactId: artefact?.id ?? null,
     current: artefact?.currentVersion ? toVersionView(artefact.currentVersion) : null,
     versionCount: artefact?._count.versions ?? 0,

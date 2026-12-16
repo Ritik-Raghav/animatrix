@@ -1,3 +1,6 @@
+import { LocalStorage } from "@animatrix/shared/storage";
+import { dataDir } from "@animatrix/shared/env";
+import type { NarrationJob } from "@animatrix/shared";
 import { keyringFromEnv } from "@animatrix/ai/secrets";
 import { createPrismaClient } from "@animatrix/db";
 import { QUEUE_PREFIX, type LlmJobData, type TtsJobData } from "@animatrix/shared";
@@ -34,7 +37,7 @@ const llmQueue = new Queue<LlmJobData>("llm", {
 });
 llmQueue.on("error", (err) => logger.warn({ err: err.message }, "llm queue error"));
 
-const ttsQueue = new Queue<TtsJobData>("tts", {
+const ttsQueue = new Queue<TtsJobData | NarrationJob>("tts", {
   connection: new Redis(env.REDIS_URL, { maxRetriesPerRequest: null }),
   prefix: QUEUE_PREFIX,
 });
@@ -72,7 +75,20 @@ const app = createApp({
     localUrls: { ollama: env.OLLAMA_URL, lmstudio: env.LMSTUDIO_URL },
     enqueue: enqueueLlm,
   },
-  projects: { db, enqueue: enqueueLlm, events: redisEventBus(redis) },
+  projects: {
+    db,
+    storage: new LocalStorage(dataDir(env)),
+    enqueueVoice: async (data) => {
+      await ttsQueue.add(data.kind, data, {
+        jobId: data.jobId,
+        attempts: 1,
+        removeOnComplete: true,
+        removeOnFail: { age: 604800 },
+      });
+    },
+    enqueue: enqueueLlm,
+    events: redisEventBus(redis),
+  },
   voice: {
     db,
     keyring,

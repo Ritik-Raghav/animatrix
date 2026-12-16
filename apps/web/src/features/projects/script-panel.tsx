@@ -19,6 +19,7 @@ import { useScriptSettings, useSpelling } from "./script-api";
 import { LineTools } from "./script-line";
 
 function Editor({
+  onOpen,
   initial,
   settings,
   project,
@@ -103,15 +104,21 @@ function Editor({
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {locked ? (
-          <Button
-            onClick={() =>
-              // design-lint-allow filler-copy: The API action removes the script lock.
-              action.mutate({ kind: "script", action: "unlock", body: { version: step.version } })
-            }
-            loading={action.isPending}
-          >
-            Remove script lock
-          </Button>
+          <>
+            {" "}
+            <Button variant="primary" onClick={() => onOpen("voice")}>
+              Go to Voice
+            </Button>
+            <Button
+              onClick={() =>
+                // design-lint-allow filler-copy: The API action removes the script lock.
+                action.mutate({ kind: "script", action: "unlock", body: { version: step.version } })
+              }
+              loading={action.isPending}
+            >
+              Remove script lock
+            </Button>
+          </>
         ) : dirty ? (
           <>
             <Button

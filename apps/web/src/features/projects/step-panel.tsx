@@ -8,6 +8,9 @@ import {
 } from "@animatrix/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { TimingPanel } from "./timing-panel";
+import { StylePanel } from "./style-panel";
+import { VoicePanel } from "./voice-panel";
 import { ScriptPanel } from "./script-panel";
 import { StoryPanel } from "./story-panel";
 import { ResearchPanel } from "./research-panel";
@@ -67,8 +70,14 @@ function VersionLine({ project, step }: { project: ProjectView; step: StepView }
       <p>
         Version {v.n}
         {step.versionCount > 1 && ` of ${step.versionCount}`},{" "}
-        {v.createdBy === "ai" ? `written by ${name(v.modelUsed)}` : "edited by you"} on{" "}
-        {day(v.createdAt)}.{v.note && ` Note: “${v.note}”`}
+        {v.createdBy === "ai"
+          ? step.kind === "styleframes"
+            ? `drawn by ${name(v.modelUsed)}`
+            : step.kind === "voice"
+              ? `narrated by ${name(v.modelUsed)}`
+              : `written by ${name(v.modelUsed)}`
+          : "edited by you"}{" "}
+        on {day(v.createdAt)}.{v.note && ` Note: “${v.note}”`}
       </p>
       {step.versionCount > 1 && (
         <Menu open={open} onOpenChange={setOpen}>
@@ -324,7 +333,13 @@ export function StepPanel({
       <div className="grid gap-5">
         {!step.runnable ? (
           <p className="border-y border-rule py-5 text-14 text-text-2">
-            {def.label} arrives in a later update. Voice production comes next.
+            {def.label} arrives in a later update.{" "}
+            {step.kind === "styleframes" &&
+              project.steps.some((s) => s.kind === "voice" && s.state === "locked") && (
+                <button className="text-blue hover:underline" onClick={() => onOpen("timeline")}>
+                  Review word timing
+                </button>
+              )}
           </p>
         ) : step.state === "blocked" ? (
           <p className="border-y border-rule py-5 text-14 text-text-2">
@@ -341,7 +356,7 @@ export function StepPanel({
           </p>
         ) : (
           <>
-            {step.state === "stale" && (
+            {step.state === "stale" && step.kind !== "timeline" && step.kind !== "styleframes" && (
               <Notice>
                 {step.staleReason ?? "Something this was based on changed."} Write it again, or keep
                 it as it is.
@@ -376,7 +391,11 @@ export function StepPanel({
                               ? "Writing beats"
                               : step.kind === "script"
                                 ? "Writing the script"
-                                : "Writing pitches"}
+                                : step.kind === "voice"
+                                  ? `Preparing narration, ${step.job?.progress ?? 0}%`
+                                  : step.kind === "styleframes"
+                                    ? "Drawing models and staging boards"
+                                    : "Writing pitches"}
                     </span>
                     {step.job && (
                       <span className="text-text-2">
@@ -401,6 +420,12 @@ export function StepPanel({
                   </Button>
                 </div>
               </div>
+            ) : step.kind === "styleframes" ? (
+              <StylePanel {...{ step, project, onOpen, action }} />
+            ) : step.kind === "timeline" ? (
+              <TimingPanel key={step.version} {...{ step, project, onOpen, action }} />
+            ) : step.kind === "voice" ? (
+              <VoicePanel key={step.version} {...{ step, project, onOpen, action }} />
             ) : step.kind === "script" ? (
               <ScriptPanel
                 key={step.version}

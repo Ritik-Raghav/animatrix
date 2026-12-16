@@ -1,12 +1,22 @@
+import { LocalStorage } from "@animatrix/shared/storage";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { createPrismaClient, type Database } from "@animatrix/db";
 import {
+  stylePlan,
+  studioPalette,
+  timelineSchema,
+  recordingUploadSchema,
   hooksContentSchema,
   openingBeats,
   projectViewSchema,
   studioSchema,
   type LlmJobData,
+  type NarrationJob,
   type ProjectView,
   type StepKind,
 } from "@animatrix/shared";
@@ -42,6 +52,7 @@ describe("projects, steps and the topic queue against real Postgres (M3a)", () =
   let db: Database;
   let bus: ReturnType<typeof memoryEventBus>;
   const enqueued: LlmJobData[] = [];
+  const voices: NarrationJob[] = [];
 
   beforeAll(async () => {
     pg = await new PostgreSqlContainer("postgres:17-alpine").start();
@@ -65,15 +76,20 @@ describe("projects, steps and the topic queue against real Postgres (M3a)", () =
     bus = memoryEventBus();
   });
 
-  const app = () =>
+  const app = (storage?: LocalStorage) =>
     createApp({
       logger: silentLogger,
       version: "test",
       mode: "full",
       probes: { database: ok, redis: ok, workers: () => Promise.resolve([]) },
       projects: {
+        ...(storage ? { storage } : {}),
         db,
         events: bus,
+        enqueueVoice: (job) => {
+          voices.push(job);
+          return Promise.resolve();
+        },
         heartbeatMs: 50,
         enqueue: (data) => {
           enqueued.push(data);
@@ -92,6 +108,262 @@ describe("projects, steps and the topic queue against real Postgres (M3a)", () =
     (body as { queue: { title: string }[] }).queue.map((t) => t.title);
   const step = (p: ProjectView, kind: StepKind) => p.steps.find((s) => s.kind === kind)!;
 
+  it("F13-T06: validate recording bytes and queue a locked script without TTS", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "voice-upload-"));
+    try {
+      const server = app(new LocalStorage(dir));
+      const p = await create(server, { topic: "Solar heat", format: "short" });
+      const base = W + "/projects/" + p.id;
+      const upload = (bytes: Buffer) =>
+        request(server)
+          .post(base + "/voice/recordings")
+          .type("audio/wav")
+          .send(bytes);
+      const wav = (rate: number) =>
+        execFileSync("ffmpeg", [
+          "-v",
+          "error",
+          "-f",
+          "lavfi",
+          "-i",
+          "sine=d=1:r=" + rate,
+          "-f",
+          "wav",
+          "pipe:1",
+        ]);
+      await upload(wav(48000)).expect(409);
+      await db.step.updateMany({
+        where: { projectId: p.id, kind: { in: ["pitches", "research", "beats", "hooks"] } },
+        data: { state: "approved" },
+      });
+      await db.step.update({ where: { id: step(p, "script").id }, data: { state: "locked" } });
+      const script = await db.artefact.create({
+        data: { kind: "script", stepId: step(p, "script").id },
+      });
+      const source = await db.artefactVersion.create({
+        data: { artefactId: script.id, createdBy: "user", n: 1, content: {} },
+      });
+      await db.artefact.update({ where: { id: script.id }, data: { currentVersionId: source.id } });
+      await db.step.update({ where: { id: step(p, "voice").id }, data: { state: "ready" } });
+      await upload(Buffer.from("bad")).expect(422);
+      await upload(wav(8000)).expect(422);
+      const uploaded = await upload(wav(48000)).expect(201);
+      const submit = (id: string) =>
+        request(server)
+          .post(base + "/steps/voice/run")
+          .send({ version: 0, narration: { mode: "recording", recordingIds: [id] } });
+      await submit(randomUUID()).expect(422);
+      await submit(recordingUploadSchema.parse(uploaded.body).recordingId).expect(202);
+      expect(voices.at(-1)?.voice.provider).toBe("recording");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("F13-T09: use the saved voice, protect files from client edits and require explicit overrides", async () => {
+    const server = app();
+    const p = await create(server, { topic: "Heat from the Sun", format: "short" });
+    const voice = {
+      providerId: randomUUID(),
+      provider: "qwenLocal",
+      voiceName: "Ryan",
+      voiceId: "ryan",
+      settings: { speed: 1, style: "", seed: 7000 },
+    };
+    await db.workspace.update({
+      where: { id: LOCAL_WORKSPACE.id },
+      data: { profile: { voice, pronunciations: [{ word: "Kola", spoken: "Ko-la" }] } },
+    });
+    const path = W + "/projects/" + p.id + "/steps/voice";
+    await request(server)
+      .post(path + "/run")
+      .send({ version: 0 })
+      .expect(409);
+    await db.step.updateMany({
+      where: { projectId: p.id, kind: { in: ["pitches", "research", "beats", "hooks"] } },
+      data: { state: "approved" },
+    });
+    await db.step.update({ where: { id: step(p, "script").id }, data: { state: "locked" } });
+    const script = await db.artefact.create({
+      data: { kind: "script", stepId: step(p, "script").id },
+    });
+    const source = await db.artefactVersion.create({
+      data: { artefactId: script.id, createdBy: "user", n: 1, content: {} },
+    });
+    await db.artefact.update({ where: { id: script.id }, data: { currentVersionId: source.id } });
+    const stepId = step(p, "voice").id;
+    await db.step.update({ where: { id: stepId }, data: { state: "ready" } });
+    await request(server)
+      .post(path + "/run")
+      .send({ version: 0 })
+      .expect(202);
+    const job = voices.at(-1)!;
+    expect(job).toMatchObject({
+      stepId,
+      voice,
+      request: { mode: "generate", takes: 5 },
+      pronunciations: [{ word: "Kola", spoken: "Ko-la" }],
+    });
+    const art = await db.artefact.create({ data: { kind: "voice", stepId } });
+    const id = randomUUID(),
+      take = randomUUID();
+    const content = {
+      voice,
+      scriptId: source.id,
+      buildId: job.jobId,
+      pronunciations: [],
+      peaks: [],
+      duration: 1,
+      ref: { f0Hz: 120, levelDb: -20, tiltDb: -9 },
+      lines: [
+        {
+          id,
+          start: 0,
+          duration: 1,
+          warnings: ["Low voice"],
+          words: [{ w: "Sun", s: 0.1, e: 0.8 }],
+        },
+      ],
+      tracks: [
+        {
+          lineIds: [id],
+          replacement: false,
+          selected: take,
+          takes: [
+            {
+              id: take,
+              seed: 1,
+              transcript: "Sun",
+              wer: 0,
+              mismatch: [],
+              duration: 1,
+              wordsPerSec: 2,
+              pitchSemitonesSd: 1,
+              longestPause: 0,
+              score: 1,
+              drawl: { maxStretchMid: 1, maxStretchEnd: 1, issues: [] },
+              effort: { f0Hz: 120, tailF0Hz: 120, levelDb: -20, tiltDb: -9, issues: [] },
+              lineIssues: [],
+              health: { peakDbfs: -1, noiseFloorDbfs: -70, sampleRate: 24000, issues: [] },
+              pass: true,
+            },
+          ],
+        },
+      ],
+    };
+    const version = await db.artefactVersion.create({
+      data: { artefactId: art.id, createdBy: "ai", n: 1, content },
+    });
+    await db.artefact.update({ where: { id: art.id }, data: { currentVersionId: version.id } });
+    await db.job.update({ where: { id: job.jobId }, data: { state: "succeeded" } });
+    await db.step.update({ where: { id: stepId }, data: { state: "awaiting_review", version: 3 } });
+    await request(server)
+      .post(path + "/versions")
+      .send({ version: 3, content })
+      .expect(409);
+    await request(server)
+      .post(path + "/approve")
+      .send({ version: 3 })
+      .expect(422);
+    const result = await request(server)
+      .post(path + "/approve")
+      .send({ version: 3, reasons: { [id]: "Intentional falling tone" } })
+      .expect(200);
+    const locked = projectViewSchema.parse(result.body);
+    expect(step(locked, "voice").state).toBe("locked");
+    const timing = step(locked, "timeline");
+    expect(timing.state).toBe("approved");
+    expect(step(locked, "styleframes").state).toBe("ready");
+    const { edits } = timelineSchema.parse(timing.current!.content);
+    const timingPath = W + "/projects/" + p.id + "/steps/timeline/versions";
+    const change = {
+      ...edits,
+      cues: [{ lineId: id, name: "Sunrise", index: 0 }],
+      holds: { [id]: 0.5 },
+    };
+    await request(server)
+      .post(timingPath)
+      .send({
+        version: timing.version,
+        content: { ...change, nudges: [{ lineId: id, index: 0, s: 0, e: 2 }] },
+      })
+      .expect(422);
+    const saved = await request(server)
+      .post(timingPath)
+      .send({ version: timing.version, content: change })
+      .expect(201);
+    const timeline = timelineSchema.parse(
+      step(projectViewSchema.parse(saved.body), "timeline").current!.content,
+    );
+    expect(timeline.total).toBe(1.5);
+    expect(timeline.cues[0]?.time).toBe(0.1);
+    const after = projectViewSchema.parse(saved.body);
+    const frames = step(after, "styleframes");
+    const boardPath = W + "/projects/" + p.id + "/steps/styleframes";
+    const book = {
+      timingId: step(after, "timeline").current!.id,
+      look: "studio",
+      direction: "Solar layers",
+      colours: studioPalette,
+      models: [
+        {
+          name: "Star",
+          layers: Array.from({ length: 3 }, () => ({
+            colour: "accent",
+            stroke: 0,
+            d: "M5 5L90 10L25 40Z",
+          })),
+        },
+      ],
+      boards: stylePlan(timeline).map(({ start, lineId, keyframe }) => ({
+        start,
+        lineId,
+        keyframe,
+        comment: "Zoom",
+        review: "changes",
+        motion: "push",
+        label: "",
+        title: "Solar core",
+        objects: [{ model: 0, x: 50, y: 50, size: 70, angle: 0 }],
+      })),
+    };
+    const framesArt = await db.artefact.create({
+      data: { kind: "styleframes", stepId: frames.id },
+    });
+    const draft = await db.artefactVersion.create({
+      data: { artefactId: framesArt.id, n: 1, createdBy: "ai", content: book },
+    });
+    await db.artefact.update({ where: { id: framesArt.id }, data: { currentVersionId: draft.id } });
+    await db.step.update({ where: { id: frames.id }, data: { state: "awaiting_review" } });
+    await request(server)
+      .post(boardPath + "/approve")
+      .send({ version: frames.version })
+      .expect(409);
+    await request(server)
+      .post(boardPath + "/versions")
+      .send({ version: frames.version, content: { ...book, timingId: randomUUID() } })
+      .expect(409);
+    book.boards.forEach((b) => {
+      b.review = "approved";
+    });
+    await request(server)
+      .post(boardPath + "/versions")
+      .send({ version: frames.version, content: book })
+      .expect(201);
+    await request(server)
+      .post(boardPath + "/approve")
+      .send({ version: frames.version + 1 })
+      .expect(200);
+    await request(server)
+      .post(timingPath)
+      .send({ version: timing.version, content: change })
+      .expect(409);
+    await request(server)
+      .post(path + "/run")
+      .send({ version: 4 })
+      .expect(409);
+    await db.workspace.update({ where: { id: LOCAL_WORKSPACE.id }, data: { profile: {} } });
+  });
   async function pitchesModel() {
     const provider = await db.providerCredential.create({
       data: { workspaceId: LOCAL_WORKSPACE.id, kind: "llm", provider: "ollama", label: "Ollama" },
