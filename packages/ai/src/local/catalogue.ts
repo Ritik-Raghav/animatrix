@@ -1,4 +1,4 @@
-import { AI_STAGES, type AiStage, type ModelTier } from "@animatrix/shared";
+import { AI_STAGES, DEMANDING_STAGES, type AiStage, type ModelTier } from "@animatrix/shared";
 
 /**
  * Local models Animatrix recommends, downloaded through Ollama (F04, M2b). Sizes, context
@@ -26,8 +26,6 @@ export interface CatalogueModel {
   notes: string;
 }
 
-const DEMANDING: readonly AiStage[] = ["research", "beats", "script", "retention"];
-
 /** Small models fall short everywhere; medium ones on long writing; large ones hold up. */
 export function classTiers(cls: LocalClass): Record<AiStage, ModelTier> {
   return Object.fromEntries(
@@ -35,7 +33,7 @@ export function classTiers(cls: LocalClass): Record<AiStage, ModelTier> {
       stage,
       cls === "large"
         ? "supported"
-        : cls === "medium" && !DEMANDING.includes(stage)
+        : cls === "medium" && !DEMANDING_STAGES.includes(stage)
           ? "supported"
           : "weak",
     ]),

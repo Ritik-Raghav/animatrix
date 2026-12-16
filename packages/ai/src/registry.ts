@@ -1,4 +1,10 @@
-import { AI_STAGES, type AiStage, type ModelTier, type StepKind } from "@animatrix/shared";
+import {
+  AI_STAGES,
+  DEMANDING_STAGES,
+  type AiStage,
+  type ModelTier,
+  type StepKind,
+} from "@animatrix/shared";
 import { catalogueModel, classTiers } from "./local/catalogue";
 import type { LlmProviderId, Usage } from "./types";
 
@@ -15,12 +21,11 @@ export const AI_STAGE_STEPS: readonly StepKind[] = AI_STAGES;
 
 export type StageTiers = Record<AiStage, ModelTier>;
 
-/** Stages that need long, careful writing; small models fall short here first. */
-const DEMANDING: readonly AiStage[] = ["research", "beats", "script", "retention"];
+/** Small models fall short first on long or complex tasks. */
 
 function tiers(light: ModelTier, demanding: ModelTier): StageTiers {
   return Object.fromEntries(
-    AI_STAGES.map((stage) => [stage, DEMANDING.includes(stage) ? demanding : light]),
+    AI_STAGES.map((stage) => [stage, DEMANDING_STAGES.includes(stage) ? demanding : light]),
   ) as StageTiers;
 }
 

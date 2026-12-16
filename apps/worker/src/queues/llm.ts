@@ -18,6 +18,9 @@ import { SecretError } from "@animatrix/ai/secrets";
 import type { Database } from "@animatrix/db";
 import {
   llmJobDataSchema,
+  type AiStage,
+  STEPS,
+  readStageChain,
   pitchProblems,
   pitchSetSchema,
   type JobError,
@@ -49,20 +52,16 @@ const LOCAL_MAX_OUTPUT = 3_000;
 export async function stageChain(
   deps: LlmProcessorDeps,
   data: { workspaceId: string; allowCli?: true | undefined },
-  stage: "pitches" | "research" | "hooks" | "beats" | "script",
+  stage: AiStage,
 ) {
-  const label = {
-    pitches: "Pitches",
-    research: "Research",
-    hooks: "Hook lab",
-    beats: "Beat sheet",
-    script: "Script",
-  }[stage];
-  const settings = await deps.db.stageModelSetting.findMany({
-    where: { workspaceId: data.workspaceId, stage },
-    orderBy: { fallbackOrder: "asc" },
-    include: { providerCredential: true },
-  });
+  const label = STEPS.find((step) => step.kind === stage)!.label;
+  const settings = await readStageChain(stage, (key) =>
+    deps.db.stageModelSetting.findMany({
+      where: { workspaceId: data.workspaceId, stage: key },
+      orderBy: { fallbackOrder: "asc" },
+      include: { providerCredential: true },
+    }),
+  );
   if (!settings.length) {
     throw new JobFailure({ code: "no_model", message: `No model is chosen for ${label}.` });
   }

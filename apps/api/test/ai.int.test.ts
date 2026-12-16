@@ -314,6 +314,11 @@ describe("AI providers API against real Postgres (F04)", () => {
       .put(`${W}/stage-models`)
       .send({
         stages: {
+          scenes: [
+            { providerId: claude.id, model: "claude-sonnet-5-5" },
+            { providerId: ollama.id, model: "qwen3:8b" },
+          ],
+          styleframes: [{ providerId: ollama.id, model: "qwen3:8b" }],
           pitches: [
             { providerId: ollama.id, model: "qwen3:8b" },
             { providerId: claude.id, model: "claude-sonnet-5-5" },
@@ -327,6 +332,8 @@ describe("AI providers API against real Postgres (F04)", () => {
       "anthropic/claude-sonnet-5-5",
     ]);
     expect(stages.script).toEqual([]);
+    expect(stages.scenes.map((l) => l.model)).toEqual(["claude-sonnet-5-5", "qwen3:8b"]);
+    expect(stages.styleframes.map((l) => l.model)).toEqual(["qwen3:8b"]);
 
     // Removing a provider removes it from every stage.
     await request(server).delete(`/api/v1/providers/${ollama.id}`).expect(204);

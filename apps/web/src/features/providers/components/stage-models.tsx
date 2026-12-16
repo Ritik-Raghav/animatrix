@@ -77,6 +77,7 @@ function ModelSelect({
   current,
   onChange,
   disabled,
+  preceding = [],
 }: {
   label: string;
   value: string;
@@ -85,6 +86,7 @@ function ModelSelect({
   current: StageLink | undefined;
   onChange: (value: string) => void;
   disabled: boolean;
+  preceding?: string[];
 }) {
   const known = groups.some((g) => g.options.some((o) => o.value === value));
   return (
@@ -107,7 +109,7 @@ function ModelSelect({
         {groups.map((g) => (
           <optgroup key={g.label} label={g.label}>
             {g.options.map((o) => (
-              <option key={o.value} value={o.value}>
+              <option key={o.value} value={o.value} disabled={preceding.includes(o.value)}>
                 {o.label}
               </option>
             ))}
@@ -122,7 +124,7 @@ function ModelSelect({
   );
 }
 
-/** Model per pipeline stage: a primary and one fallback, saved as soon as they change (F04). */
+/** Model per pipeline stage: a primary and up to two fallbacks, saved as soon as they change (F04). */
 export function StageModels({
   registry,
   providers,
@@ -168,7 +170,9 @@ export function StageModels({
   }
 
   // Offer to fill empty steps with the strongest model the creator has connected.
-  const empty = AI_STAGES.filter((s) => stages[s].length === 0);
+  const empty = AI_STAGES.filter(
+    (s) => !stages[s].length && !(s === "styleframes" && stages.script.length),
+  );
   const suggestion = (() => {
     // A cloud provider's default model first (a rejected key doesn't count), then a local model.
     for (const row of providers) {
@@ -189,7 +193,7 @@ export function StageModels({
     <section aria-labelledby={headId}>
       <SectionHeading
         id={headId}
-        description="Each step uses its own model. If the first one is busy or down, the fallback answers instead."
+        description="Choose a model and up to two fallbacks per step. If a model is unavailable, the next one takes over."
       >
         Model for each step
       </SectionHeading>
@@ -202,7 +206,7 @@ export function StageModels({
             </Button>
           }
         >
-          Connect an account, an API key or a local model first. Then choose which model writes each
+          Connect an account, an API key or a local model first. Then choose which model runs each
           step.
         </Notice>
       ) : (
@@ -252,23 +256,43 @@ export function StageModels({
         <div role="table" aria-label="Model for each step" className="border-t border-rule">
           <div
             role="row"
-            className="hidden grid-cols-[10rem_minmax(0,1fr)_minmax(0,1fr)_11rem] gap-4 border-b border-rule py-2 text-12 text-text-2 md:grid md:px-2"
+            className="hidden grid-cols-[8rem_minmax(0,1fr)_minmax(0,1fr)_8rem] lg:grid-cols-[8rem_minmax(0,1fr)_minmax(0,2fr)_9rem] gap-4 border-b border-rule py-2 text-12 text-text-2 md:grid md:px-2"
           >
             <span role="columnheader">Step</span>
             <span role="columnheader">Model</span>
-            <span role="columnheader">Fallback</span>
-            <span role="columnheader">Quality for this step</span>
+            <span role="columnheader">Fallbacks in order</span>
+            <span role="columnheader">Quality</span>
           </div>
           {AI_STAGES.map((stage) => {
-            const [primary, fallback] = stages[stage];
+            const [primary, fallback, second] = stages[stage];
+            const inherited = stage === "styleframes" && !primary && stages.script[0];
+            function change(index: number, value: string) {
+              const next = options.find((o) => o.value === value);
+              const chain = stages[stage].map(({ providerId, model }) => ({ providerId, model }));
+              if (!next && !index) return update(stage, []);
+              chain.splice(
+                index,
+                1,
+                ...(next ? [{ providerId: next.providerId, model: next.model }] : []),
+              );
+              update(
+                stage,
+                chain.filter(
+                  (link, i) => i === index || encode(link.providerId, link.model) !== value,
+                ),
+              );
+            }
             const primaryValue = primary ? encode(primary.providerId, primary.model) : "";
             const fallbackValue = fallback ? encode(fallback.providerId, fallback.model) : "";
-            const tier = options.find((o) => o.value === primaryValue)?.tiers?.[stage];
+            const effective = inherited
+              ? encode(inherited.providerId, inherited.model)
+              : primaryValue;
+            const tier = options.find((o) => o.value === effective)?.tiers?.[stage];
             return (
               <div
                 role="row"
                 key={stage}
-                className="grid grid-cols-2 items-center gap-x-3 gap-y-2 border-b border-rule py-3 last:border-0 md:grid-cols-[10rem_minmax(0,1fr)_minmax(0,1fr)_11rem] md:gap-x-4 md:px-2"
+                className="grid grid-cols-2 items-center gap-x-3 gap-y-2 border-b border-rule py-3 last:border-0 md:grid-cols-[8rem_minmax(0,1fr)_minmax(0,1fr)_8rem] lg:grid-cols-[8rem_minmax(0,1fr)_minmax(0,2fr)_9rem] md:gap-x-4 md:px-2"
               >
                 <span role="rowheader" className="col-span-2 text-14 font-medium md:col-span-1">
                   {STAGE_LABEL[stage]}
@@ -279,40 +303,45 @@ export function StageModels({
                     value={primaryValue}
                     current={primary}
                     groups={groups}
-                    emptyLabel="Choose a model"
+                    emptyLabel={
+                      stage === "styleframes" && stages.script.length
+                        ? "Use Script settings"
+                        : "Choose a model"
+                    }
                     disabled={save.isPending}
-                    onChange={(value) => {
-                      const next = options.find((o) => o.value === value);
-                      update(
-                        stage,
-                        next
-                          ? [next, ...(fallback && fallbackValue !== value ? [fallback] : [])]
-                          : [],
-                      );
-                    }}
+                    onChange={(value) => change(0, value)}
                   />
                 </span>
-                <span role="cell" className="min-w-0">
+                <span role="cell" className="grid min-w-0 gap-2 lg:grid-cols-2">
                   <ModelSelect
                     label={`${STAGE_LABEL[stage]} fallback`}
                     value={fallbackValue}
                     current={fallback}
+                    preceding={[primaryValue]}
                     groups={groups}
-                    emptyLabel="No fallback"
+                    emptyLabel={inherited ? "From Script" : "No fallback"}
                     disabled={save.isPending || !primary}
-                    onChange={(value) => {
-                      const next = options.find((o) => o.value === value);
-                      if (!primary) return;
-                      update(stage, next && value !== primaryValue ? [primary, next] : [primary]);
-                    }}
+                    onChange={(value) => change(1, value)}
                   />
+                  {fallback && (
+                    <ModelSelect
+                      label={`Second fallback for ${STAGE_LABEL[stage]}`}
+                      value={second ? encode(second.providerId, second.model) : ""}
+                      current={second}
+                      preceding={[primaryValue, fallbackValue]}
+                      groups={groups}
+                      emptyLabel="Add fallback"
+                      disabled={save.isPending}
+                      onChange={(value) => change(2, value)}
+                    />
+                  )}
                 </span>
                 <span role="cell" className="col-span-2 md:col-span-1">
                   {tier ? (
                     <Chip tone={TIER[tier].tone}>{TIER[tier].label}</Chip>
                   ) : (
                     <span className={cn("text-13 text-text-2", !primary && "max-md:hidden")}>
-                      {primary ? "Unknown" : "Not set"}
+                      {effective ? "Unknown" : "Not set"}
                     </span>
                   )}
                 </span>
@@ -320,6 +349,12 @@ export function StageModels({
             );
           })}
         </div>
+      )}
+      {providers.length > 0 && (
+        <p className="mt-4 text-13 text-text-2">
+          You can save models for animation, sound and quality checks ahead of time. These steps
+          don’t run yet.
+        </p>
       )}
     </section>
   );

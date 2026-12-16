@@ -13,6 +13,10 @@ const RECOMMENDED = {
   hooks: "recommended",
   beats: "recommended",
   script: "recommended",
+  styleframes: "recommended",
+  scenes: "recommended",
+  sound: "recommended",
+  render: "recommended",
   publish: "recommended",
   retention: "recommended",
 };
@@ -36,10 +40,19 @@ async function stubApi(page: Page, state: State) {
     route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
   const emptyStages = () =>
     Object.fromEntries(
-      ["pitches", "research", "hooks", "beats", "script", "publish", "retention"].map((s) => [
-        s,
-        state.stages[s] ?? [],
-      ]),
+      [
+        "pitches",
+        "research",
+        "hooks",
+        "beats",
+        "script",
+        "styleframes",
+        "scenes",
+        "sound",
+        "render",
+        "publish",
+        "retention",
+      ].map((s) => [s, state.stages[s] ?? []]),
     );
 
   await page.route("**/api/v1/workspaces/current/cli", (route) =>
@@ -143,6 +156,10 @@ async function stubApi(page: Page, state: State) {
                 research: "weak",
                 beats: "weak",
                 script: "weak",
+                styleframes: "weak",
+                scenes: "weak",
+                sound: "weak",
+                render: "weak",
                 retention: "weak",
               },
             },
@@ -232,11 +249,11 @@ test("F04-T11: add a key, choose a model per step and draft a pitch", async ({ p
   await expect(page.getByText("sk-ant-api03-e2e-1234")).toHaveCount(0);
 
   const steps = page.getByRole("tab", { name: /Step models/ });
-  await expect(steps).toContainText("0 of 7 set");
+  await expect(steps).toContainText("0 of 11 set");
   await steps.click();
   await expect(page.getByText("No step has a model yet.")).toBeVisible();
   await page.getByRole("button", { name: "Use Claude Opus 5.5 for empty steps" }).click();
-  await expect(steps).toContainText("All 7 set");
+  await expect(steps).toContainText("All 11 set");
   const table = page.getByRole("table", { name: "Model for each step" });
   await expect(table.getByRole("combobox", { name: "Script model" })).toHaveValue(
     /claude-opus-5-5$/,
@@ -250,6 +267,11 @@ test("F04-T11: add a key, choose a model per step and draft a pitch", async ({ p
     /claude-sonnet-5-5$/,
   );
 
+  const second = table.getByRole("combobox", { name: "Second fallback for Pitches" });
+  await expect(second.getByRole("option", { name: "Claude Sonnet 5.5" })).toBeDisabled();
+  await expect(second.getByRole("option", { name: "Claude Opus 5.5" })).toBeDisabled();
+  await second.selectOption({ label: "Claude Haiku 5.5" });
+  await expect(second.locator("option:checked")).toHaveText("Claude Haiku 5.5");
   await page.getByRole("button", { name: "Draft a pitch" }).click();
   await expect(page.getByText("Describe the topic first.")).toBeVisible();
   await page.getByRole("textbox", { name: "Topic" }).fill("Why is the night sky dark?");
@@ -544,6 +566,26 @@ test("F04-T21: connect signed-in accounts without keys and choose a model per st
       new RegExp(model === "Claude Sonnet" ? "sonnet$" : "default$"),
     );
   }
+  const choice = (name: string) => page.getByRole("combobox", { name, exact: true });
+  for (const [name, label] of [
+    ["Script model", "Claude Sonnet"],
+    ["Style frames model", "Codex default"],
+    ["Animation model", "Claude Sonnet"],
+    ["Animation fallback", "Codex default"],
+    ["Sound model", "Codex default"],
+    ["Render and QC model", "Claude Sonnet"],
+  ] as const) {
+    await choice(name).selectOption({ label });
+    await expect(choice(name)).toBeEnabled();
+    await expect(choice(name).locator("option:checked")).toHaveText(label);
+  }
+  await page.reload();
+  await expect(choice("Animation fallback")).toHaveValue(/default$/);
+  await expect(choice("Style frames model")).toHaveValue(/default$/);
+  await choice("Style frames model").selectOption("");
+  await expect(choice("Style frames model").locator("option:checked")).toHaveText(
+    "Use Script settings",
+  );
   expect(state.providers.map((row) => row.keyHint)).toEqual([null, null]);
 });
 

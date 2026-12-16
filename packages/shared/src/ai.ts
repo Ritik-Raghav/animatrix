@@ -34,10 +34,31 @@ export const AI_STAGES = [
   "hooks",
   "beats",
   "script",
+  "styleframes",
+  "scenes",
+  "sound",
+  "render",
   "publish",
   "retention",
 ] as const;
 export type AiStage = (typeof AI_STAGES)[number];
+
+export const DEMANDING_STAGES: readonly AiStage[] = [
+  "research",
+  "beats",
+  "script",
+  "styleframes",
+  "scenes",
+  "sound",
+  "render",
+  "retention",
+];
+
+/** Existing projects used Script for boards. Only inherit when the entire chain is unset. */
+export async function readStageChain<T>(stage: AiStage, read: (key: AiStage) => Promise<T[]>) {
+  const links = await read(stage);
+  return stage === "styleframes" && !links.length ? read("script") : links;
+}
 
 export const MODEL_TIERS = ["recommended", "supported", "weak"] as const;
 export type ModelTier = (typeof MODEL_TIERS)[number];

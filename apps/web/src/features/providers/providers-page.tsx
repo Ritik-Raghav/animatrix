@@ -42,7 +42,9 @@ function Dot({ tone }: { tone: "done" | "waiting" | "active" | "off" | "error" }
 }
 
 function stepsMeta(stages: StageModels["stages"]) {
-  const set = AI_STAGES.filter((s) => stages[s].length > 0).length;
+  const set = AI_STAGES.filter(
+    (s) => stages[s].length > 0 || (s === "styleframes" && stages.script.length > 0),
+  ).length;
   const all = set === AI_STAGES.length;
   return (
     <>
@@ -175,8 +177,7 @@ export function ProvidersPage() {
       <header className="mb-8">
         <h1 className="type-title">AI providers</h1>
         <p className="mt-2 max-w-[62ch] text-14 text-text-2">
-          Connect the models that write and the voices that narrate, then choose one for each step
-          of a video.
+          Connect your accounts, choose a model for each step and set up narration.
         </p>
       </header>
       {failed ? (
@@ -259,7 +260,7 @@ export function ProvidersPage() {
           </TabsContent>
         </Tabs>
       ) : (
-        <div className="grid gap-4" aria-busy="true" aria-label="Loading providers">
+        <div role="status" className="grid gap-4" aria-busy="true" aria-label="Loading providers">
           <div className="flex gap-6 border-b border-rule pb-3">
             <Skeleton className="h-10 w-28" />
             <Skeleton className="h-10 w-28" />

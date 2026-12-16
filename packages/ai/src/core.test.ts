@@ -105,6 +105,7 @@ describe("registry", () => {
   it("tiers local models by size (F04-T14)", () => {
     expect(localTiers(3.2).pitches).toBe("weak");
     expect(localTiers(8).pitches).toBe("supported");
+    expect(localTiers(8).scenes).toBe("weak");
     expect(localTiers(8).script).toBe("weak");
     expect(localTiers(32).script).toBe("supported");
     expect(modelTiers("ollama", "anything", 70)?.script).toBe("supported");
