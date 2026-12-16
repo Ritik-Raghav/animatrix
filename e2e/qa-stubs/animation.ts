@@ -93,5 +93,18 @@ export async function animation(page: Page) {
 }
 
 export default async function stub(page: Page) {
-  await animation(page);
+  const { step } = await animation(page);
+  // QA_RUNNING=1: batch 2 is being revised, partway through the layout audit.
+  if (process.env.QA_RUNNING)
+    Object.assign(step, {
+      state: "running",
+      job: {
+        id: crypto.randomUUID(),
+        state: "running",
+        progress: 58,
+        phase: "Checking the layout every sixth frame",
+        error: null,
+        createdAt: new Date(Date.now() - 34 * 60_000).toISOString(),
+      },
+    });
 }

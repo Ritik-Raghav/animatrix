@@ -1,4 +1,4 @@
-import { studioEventSchema } from "@animatrix/shared";
+import { studioEventSchema, type ProjectView } from "@animatrix/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
@@ -23,7 +23,24 @@ export function useLiveEvents() {
       }
       const event = studioEventSchema.safeParse(data);
       if (!event.success) return;
-      if (event.data.projectId) projects.add(event.data.projectId);
+      const { projectId, step, state, progress, phase } = event.data;
+      // A progress tick moves the bar in place rather than reloading the whole project.
+      if (projectId && step && state === "running" && progress !== undefined) {
+        let found = false;
+        client.setQueryData<ProjectView>(["projects", projectId], (project) => {
+          if (!project) return project;
+          return {
+            ...project,
+            steps: project.steps.map((s) => {
+              if (s.kind !== step || !s.job || s.job.id !== event.data.jobId) return s;
+              found = s.state === "running";
+              return { ...s, job: { ...s.job, progress, phase: phase ?? s.job.phase } };
+            }),
+          };
+        });
+        if (found) return;
+      }
+      if (projectId) projects.add(projectId);
       // Several events arrive together when a step finishes: refresh once.
       clearTimeout(timer);
       timer = setTimeout(() => {

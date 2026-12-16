@@ -132,6 +132,12 @@ export function JobList() {
                     <span className="block text-text-2">
                       {job.step ? LABEL[job.step] : QUEUE[job.queue]}
                     </span>
+                    {job.state === "running" && (
+                      <span className="mt-0.5 block tabular-nums text-text">
+                        {job.phase ? `${job.phase}, ` : ""}
+                        {job.progress}% done
+                      </span>
+                    )}
                     {job.state === "failed" && job.error && (
                       <span className="mt-0.5 block max-w-[52ch] text-text">
                         {job.error.message}

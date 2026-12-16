@@ -91,3 +91,26 @@ test("F16-T14: the first run explains the batches before animating", async ({ pa
   await expect(page.getByRole("list", { name: "Batches" }).getByRole("listitem")).toHaveCount(3);
   await expect(page.getByRole("button", { name: "Animate batch 1" })).toBeEnabled();
 });
+
+test("F23-T07: a running batch shows what it's doing, the bar and the time left", async ({
+  page,
+}) => {
+  const { step } = await animation(page);
+  Object.assign(step, {
+    state: "running",
+    job: {
+      id: crypto.randomUUID(),
+      state: "running",
+      progress: 40,
+      phase: "Checking the layout every sixth frame",
+      error: null,
+      createdAt: new Date(Date.now() - 10 * 60_000).toISOString(),
+    },
+  });
+  await page.goto(path);
+  await expect(page.getByText("Checking the layout every sixth frame")).toBeVisible();
+  const bar = page.getByRole("progressbar", { name: "Animation progress" });
+  await expect(bar).toHaveAttribute("aria-valuenow", "40");
+  await expect(page.getByText(/40% done\. About 15 min left\./)).toBeVisible();
+  await expect(page.getByText("You can leave this page; it keeps going.")).toBeVisible();
+});

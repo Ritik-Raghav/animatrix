@@ -35,6 +35,22 @@ const DEF = Object.fromEntries(STEPS.map((s) => [s.kind, s])) as Record<
   (typeof STEPS)[number]
 >;
 
+const minutes = (s: number) =>
+  s < 60 ? `${Math.max(1, Math.round(s))} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
+
+/** Time left from the pace so far, once the job is 5 % in (F23-T07). */
+function Remaining({ since, progress }: { since: string; progress: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 5_000);
+    return () => clearInterval(timer);
+  }, []);
+  if (progress < 5 || progress >= 100) return null;
+  const elapsed = Math.max(0, (now - Date.parse(since)) / 1000);
+  const left = (elapsed * (100 - progress)) / progress;
+  return <> About {left < 90 ? minutes(left) : `${Math.round(left / 60)} min`} left.</>;
+}
+
 function Elapsed({ since }: { since: string }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -48,6 +64,20 @@ function Elapsed({ since }: { since: string }) {
     </span>
   );
 }
+
+/** What a step is doing before its worker names the first phase. */
+const STARTING: Partial<Record<StepKind, string>> = {
+  pitches: "Writing pitches",
+  research: "Checking sources",
+  hooks: "Writing hooks",
+  beats: "Writing beats",
+  script: "Writing the script",
+  voice: "Preparing narration",
+  styleframes: "Drawing models and staging boards",
+  scenes: "Preparing the animation",
+};
+/** Steps that run long enough to be worth leaving. */
+const LONG = new Set<StepKind>(["voice", "styleframes", "scenes"]);
 
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
@@ -378,27 +408,13 @@ export function StepPanel({
               </div>
             )}
             {busy ? (
-              <div className="grid gap-3 border-y border-rule py-5" aria-live="polite">
+              <div className="grid gap-3 border-y border-rule py-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <p className="text-14">
+                  <p className="text-14" aria-live="polite">
                     <span className="text-blue">
                       {step.state === "queued"
                         ? "Waiting for a worker"
-                        : step.kind === "research"
-                          ? "Checking sources"
-                          : step.kind === "hooks"
-                            ? "Writing hooks"
-                            : step.kind === "beats"
-                              ? "Writing beats"
-                              : step.kind === "script"
-                                ? "Writing the script"
-                                : step.kind === "voice"
-                                  ? `Preparing narration, ${step.job?.progress ?? 0}%`
-                                  : step.kind === "scenes"
-                                    ? "Animating, checking frames and rendering the preview"
-                                    : step.kind === "styleframes"
-                                      ? "Drawing models and staging boards"
-                                      : "Writing pitches"}
+                        : (step.job?.phase ?? STARTING[step.kind] ?? "Starting")}
                     </span>
                     {step.job && (
                       <span className="text-text-2">
@@ -422,6 +438,31 @@ export function StepPanel({
                     Cancel
                   </Button>
                 </div>
+                {step.state === "running" && (
+                  <div className="grid gap-1.5">
+                    <div
+                      role="progressbar"
+                      aria-label={`${def.label} progress`}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={step.job?.progress ?? 0}
+                      aria-valuetext={`${step.job?.progress ?? 0}%: ${step.job?.phase ?? "starting"}`}
+                      className="h-1 overflow-hidden rounded-mark bg-rule"
+                    >
+                      <div
+                        className="h-full origin-left bg-blue motion-safe:transition-transform duration-(--dur-base) ease-out"
+                        style={{ transform: `scaleX(${(step.job?.progress ?? 0) / 100})` }}
+                      />
+                    </div>
+                    <p className="text-13 tabular-nums text-text-2">
+                      {step.job?.progress ?? 0}% done.
+                      {step.job && (
+                        <Remaining since={step.job.createdAt} progress={step.job.progress} />
+                      )}
+                      {LONG.has(step.kind) && " You can leave this page; it keeps going."}
+                    </p>
+                  </div>
+                )}
               </div>
             ) : step.kind === "scenes" ? (
               <AnimationPanel key={step.version} {...{ step, project, onOpen, action }} />

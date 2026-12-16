@@ -761,7 +761,7 @@ Review each batch on its preview: add comments pinned to a moment, then **Reques
 
 ## F23: Job system and live progress (P0)
 
-**Built (M3a).** Live updates over SSE with replay after a reconnect, idempotent step starts, cancel (the worker drops a result that arrives after a cancel), and a Jobs page listing recent jobs with their project, step, state and duration, filtered by All, Running or Failed. Progress percentages, ETA, log tail and retry from the Jobs page remain planned.
+**Built (M3a).** Live updates over SSE with replay after a reconnect, idempotent step starts, cancel (the worker drops a result that arrives after a cancel), and a Jobs page listing recent jobs with their project, step, state and duration, filtered by All, Running or Failed. **Progress (16 December):** every running step shows what it's doing ("Checking the layout every sixth frame"), a bar, the percentage and, after the first 5 %, the time left at the pace so far; the Jobs page shows the same phase and percentage. Jobs store `phase` next to `progress`. Countable work reports exact fractions (sources read, takes generated, audit and preview frames); a single long model call advances along an estimate that slows as it nears its phase's end and never claims to be done. Each tick patches the open project in place instead of reloading it. Log tail and retry from the Jobs page remain planned.
 
 **Purpose:** long tasks (generation, voice, alignment, render) run in the background, reliably.
 
@@ -783,6 +783,8 @@ Review each batch on its preview: add comments pinned to a moment, then **Reques
 | F23-T05 | I     | Idempotency: submitting the same request twice with one idempotency key creates one job       |
 | F23-T06 | I     | Worker crash → stalled job detected and re-queued                                             |
 | F23-T07 | E     | Progress bar moves smoothly; the ETA appears after the first 5 %                              |
+| F23-T08 | U     | Phases only move the bar forward; counted fractions fill their phase's share                  |
+| F23-T09 | U     | A long model call creeps towards its phase's end without reaching it                          |
 
 ---
 
