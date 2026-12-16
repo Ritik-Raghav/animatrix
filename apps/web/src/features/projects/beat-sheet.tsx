@@ -1,30 +1,39 @@
 import {
   beatsContentSchema,
-  durationRange,
+  finalSeconds,
+  fixedBeats,
+  isSurprise,
+  JOBS,
+  lengthNote,
   mergeBeat,
   moveBeat,
   pacing,
   splitBeat,
   type Beat,
+  type BeatsContent,
 } from "@animatrix/shared";
 import { ChevronDown, GripVertical } from "lucide-react";
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { field } from "../providers/components/add-key-dialog";
+import { Notice } from "../providers/components/notice";
 import type { StoryProps } from "./story-panel";
 
 const time = (s: number) => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 const fields = {
-  question: "Question",
-  visual: "Visual metaphor",
-  change: "On-screen change",
-  takeaway: "What the viewer learns",
-  job: "Story job",
+  question: "Question raised",
+  visual: "Picture (the visual metaphor)",
+  change: "What changes on screen",
+  takeaway: "What the viewer understands",
+  onScreen: "On-screen text",
 } as const;
 
 function Pacing({ beats }: { beats: Beat[] }) {
   const { total, gaps, starts } = pacing(beats);
+  const heroes = beats.filter((b) => b.hero).length;
+  const over60 = gaps.filter((g) => g.severity === "error").length;
+  const longest = gaps.reduce((a, g) => (g.end - g.start > a.end - a.start ? g : a), gaps[0]!);
   return (
     <div className="grid gap-2 tabular-nums">
       <h3 className="flex justify-between text-16 font-semibold">
@@ -32,10 +41,10 @@ function Pacing({ beats }: { beats: Beat[] }) {
       </h3>
       <svg
         className="h-7 w-full bg-panel-2"
-        viewBox={`0 0 ${total} 28`}
+        viewBox={`0 0 ${Math.max(1, total)} 28`}
         preserveAspectRatio="none"
         role="img"
-        aria-label={`${beats.filter((b) => b.surprise).length} surprises in ${total} seconds`}
+        aria-label={`${beats.filter(isSurprise).length} surprises in ${total} seconds`}
       >
         {gaps.map((g) => (
           <rect
@@ -43,7 +52,7 @@ function Pacing({ beats }: { beats: Beat[] }) {
             x={g.start}
             width={g.end - g.start}
             height={28}
-            className="fill-red-wash"
+            className={g.severity === "error" ? "fill-red-wash" : "fill-amber-wash"}
           />
         ))}
         {starts.map((start, i) => (
@@ -51,22 +60,48 @@ function Pacing({ beats }: { beats: Beat[] }) {
             key={i}
             x1={start}
             x2={start}
-            y1={beats[i]!.surprise ? 0 : 16}
+            y1={isSurprise(beats[i]!) ? 0 : 16}
             y2={28}
             vectorEffect="non-scaling-stroke"
-            strokeWidth={beats[i]!.surprise ? 3 : 1}
-            className={beats[i]!.surprise ? "stroke-red" : "stroke-rule-strong"}
+            strokeWidth={isSurprise(beats[i]!) ? 3 : 1}
+            className={isSurprise(beats[i]!) ? "stroke-red" : "stroke-rule-strong"}
           />
         ))}
       </svg>
       <p className="text-13 text-text-2" aria-live="polite">
-        {gaps.length
-          ? "Over 45 seconds without a surprise from " +
-            gaps.map((g) => time(g.start) + " to " + time(g.end)).join(", ") +
-            "."
-          : "Every stretch between surprises is within 45 seconds."}
+        {gaps.length ? (
+          <>
+            {gaps.length} {gaps.length === 1 ? "stretch runs" : "stretches run"} over 45 seconds
+            without a surprise{over60 ? `, ${over60} of them over 60` : ""}; the longest is{" "}
+            {time(longest.end - longest.start)}, from {time(longest.start)}. The rule: every 30 to
+            45 seconds, never over 60.
+          </>
+        ) : (
+          "A surprise at least every 45 seconds."
+        )}{" "}
+        {heroes} thumbnail {heroes === 1 ? "shot" : "shots"} (★)
+        {heroes < Math.floor(total / 60)
+          ? ` in ${Math.round(total / 60)} minutes; the rule is at least one a minute.`
+          : "."}
       </p>
     </div>
+  );
+}
+
+function VisualLanguage({ rules }: { rules: BeatsContent["visualLanguage"] }) {
+  if (!rules.length) return null;
+  return (
+    <details className="border-y border-rule py-3">
+      <summary className="cursor-pointer text-16 font-semibold">Visual language</summary>
+      <dl className="mt-3 grid gap-2 text-14 sm:grid-cols-[minmax(8rem,auto)_1fr] sm:gap-x-4">
+        {rules.map((r) => (
+          <div key={r.element} className="contents">
+            <dt className="font-medium">{r.element}</dt>
+            <dd className="text-text-2">{r.rule}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
   );
 }
 
@@ -77,23 +112,23 @@ export function BeatSheet({
   action,
   project,
   onDirty,
-}: StoryProps & { initial: Beat[]; onDirty: (value: boolean) => void }) {
-  const [beats, setBeats] = useState(initial);
+}: StoryProps & { initial: BeatsContent; onDirty: (value: boolean) => void }) {
+  const [beats, setBeats] = useState(initial.beats);
   const [open, setOpen] = useState<number | null>(null);
   const [target, setTarget] = useState<number | null>(null);
   const [message, setMessage] = useState("");
   const handles = useRef<(HTMLButtonElement | null)[]>([]);
-  const [original] = useState(initial);
+  const [original] = useState(initial.beats);
   const dirty = beats !== original;
   const approved = step.state === "approved";
   const { starts, total } = pacing(beats);
-  const [min, max] = durationRange(project.brief.format);
-  const issue =
-    total < min || total > max
-      ? `Keep the total between ${time(min)} and ${time(max)}.`
-      : !beatsContentSchema.safeParse({ beats }).success
-        ? "Complete each field and use positive whole seconds. Keep text under 1,500 characters."
-        : "";
+  const fixed = fixedBeats(beats);
+  const format = project.brief.format;
+  const final = finalSeconds(total, format);
+  const length = lengthNote(final, format);
+  const issue = !beatsContentSchema.safeParse({ ...initial, beats }).success
+    ? "Complete each field, give each beat a job and use positive whole seconds. Keep text under 1,500 characters."
+    : "";
   function update(next: Beat[]) {
     setBeats(next);
     onDirty(next !== original);
@@ -111,24 +146,33 @@ export function BeatSheet({
   }
   return (
     <div className="grid min-w-0 gap-4">
+      <VisualLanguage rules={initial.visualLanguage} />
       <Pacing beats={beats} />
       {!approved && (
         <p className="text-13 text-text-2">
-          Drag the handles or use the up and down arrows. Open a beat to edit it.
+          The cold open is your hook, line for line. Drag the handles or use the up and down arrows
+          to reorder the rest. Open a beat to edit it.
         </p>
       )}
       <span role="status" className="sr-only">
         {message}
       </span>
-      <ol aria-label="Story beats" className="min-w-0 divide-y divide-rule border-y border-rule">
+      <ol aria-label="Story beats" className="min-w-0 border-y border-rule">
         {beats.map((b, i) => {
-          const editable = i > 0 && !approved;
+          const editable = i >= fixed && !approved;
+          const act = b.act && b.act !== beats[i - 1]?.act ? b.act : null;
           return (
             <li
               key={i}
               data-beat={i}
-              className={cn("min-w-0", target === i && "bg-blue-wash", open === i && "bg-panel")}
+              className={cn(
+                "min-w-0 border-rule",
+                i > 0 && "border-t",
+                target === i && "bg-blue-wash",
+                open === i && "bg-panel",
+              )}
             >
+              {act && <h4 className="px-3 pb-1 pt-4 text-14 font-semibold sm:pl-10">{act}</h4>}
               <div className="flex items-center">
                 {editable ? (
                   <button
@@ -156,7 +200,7 @@ export function BeatSheet({
                         .elementFromPoint(e.clientX, e.clientY)
                         ?.closest<HTMLElement>("[data-beat]");
                       const n = Number(row?.dataset.beat);
-                      setTarget(n > 0 ? n : null);
+                      setTarget(n >= fixed ? n : null);
                     }}
                     onPointerCancel={() => setTarget(null)}
                     onPointerUp={() => {
@@ -177,12 +221,19 @@ export function BeatSheet({
                 >
                   <span className="text-13 tabular-nums text-text-2">{time(starts[i]!)}</span>
                   <span className="min-w-0 flex-1 wrap-anywhere">
-                    <span className="block font-medium">{b.question || "Untitled beat"}</span>
+                    <span className="block font-medium">
+                      {b.line ?? (b.question || "Untitled beat")}
+                    </span>
                     <span className="block text-13 text-text-2">
-                      {b.job}
-                      {b.surprise && " (surprise)"}
+                      {b.jobs.join(", ")}
+                      {b.onScreen && `. On screen: ${b.onScreen}`}
                     </span>
                   </span>
+                  {b.hero && (
+                    <span className="text-14 text-amber" title="Thumbnail shot">
+                      ★<span className="sr-only">Thumbnail shot</span>
+                    </span>
+                  )}
                   <span className="text-13 tabular-nums">{b.seconds} s</span>
                   <ChevronDown
                     className={cn("size-4 shrink-0 text-text-2", open === i && "rotate-180")}
@@ -194,6 +245,15 @@ export function BeatSheet({
                   {editable ? (
                     <>
                       <div className="grid gap-3 sm:grid-cols-2">
+                        <label className="grid gap-1 type-label sm:col-span-2">
+                          Act
+                          <input
+                            className={field}
+                            value={b.act}
+                            maxLength={160}
+                            onChange={(e) => patch(i, { act: e.target.value })}
+                          />
+                        </label>
                         {(Object.keys(fields) as (keyof typeof fields)[]).map((k) => (
                           <label key={k} className="grid gap-1 type-label">
                             {fields[k]}
@@ -201,7 +261,7 @@ export function BeatSheet({
                               rows={2}
                               className={field}
                               value={b[k]}
-                              maxLength={1500}
+                              maxLength={k === "onScreen" ? 300 : 1500}
                               onChange={(e) => patch(i, { [k]: e.target.value })}
                             />
                           </label>
@@ -225,19 +285,41 @@ export function BeatSheet({
                           />
                         </label>
                       </div>
+                      <fieldset className="grid gap-2">
+                        <legend className="type-label">Job</legend>
+                        <div className="flex flex-wrap gap-x-4 gap-y-2 text-14">
+                          {JOBS.map((j) => (
+                            <label key={j} className="flex items-center gap-2">
+                              <input
+                                type="checkbox"
+                                className="size-4 accent-blue"
+                                checked={b.jobs.includes(j)}
+                                onChange={(e) =>
+                                  patch(i, {
+                                    jobs: e.target.checked
+                                      ? JOBS.filter((x) => x === j || b.jobs.includes(x))
+                                      : b.jobs.filter((x) => x !== j),
+                                  })
+                                }
+                              />
+                              {j}
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
                       <div className="flex flex-wrap items-center gap-3">
-                        <label className="flex items-center gap-2">
+                        <label className="flex items-center gap-2 text-14">
                           <input
                             type="checkbox"
                             className="size-4 accent-blue"
-                            checked={b.surprise}
-                            onChange={(e) => patch(i, { surprise: e.target.checked })}
+                            checked={b.hero}
+                            onChange={(e) => patch(i, { hero: e.target.checked })}
                           />
-                          Surprise
+                          Thumbnail shot (★)
                         </label>
                         <Button
                           size="sm"
-                          disabled={b.seconds < 2 || beats.length >= 100}
+                          disabled={b.seconds < 2 || beats.length >= 120}
                           onClick={() => {
                             update(splitBeat(beats, i));
                             setOpen(i + 1);
@@ -255,15 +337,22 @@ export function BeatSheet({
                       </div>
                     </>
                   ) : (
-                    <div className="grid gap-2 wrap-anywhere text-text-2">
-                      <p>{b.visual}</p>
-                      {i > 0 && (
-                        <>
-                          <p>{b.change}</p>
-                          <p>{b.takeaway}</p>
-                        </>
+                    <dl className="grid gap-2 wrap-anywhere text-14 sm:grid-cols-2">
+                      {b.line && (
+                        <div className="sm:col-span-2">
+                          <dt className="type-label text-text-2">Question raised</dt>
+                          <dd>{b.question}</dd>
+                        </div>
                       )}
-                    </div>
+                      {(["visual", "change", "takeaway", "onScreen"] as const)
+                        .filter((k) => b[k] && !(k === "change" && b.change === b.visual))
+                        .map((k) => (
+                          <div key={k}>
+                            <dt className="type-label text-text-2">{fields[k]}</dt>
+                            <dd>{b[k]}</dd>
+                          </div>
+                        ))}
+                    </dl>
                   )}
                 </div>
               )}
@@ -271,6 +360,11 @@ export function BeatSheet({
           );
         })}
       </ol>
+      <p className="text-13 tabular-nums text-text-2">
+        About {time(final)} in total{format === "explainer" && ", with the 20-second end screen"}.
+        The locked voice sets the real times.
+      </p>
+      {length && <Notice>{length}</Notice>}
       {issue && (
         <p role="alert" className="text-red">
           {issue}
@@ -301,7 +395,7 @@ export function BeatSheet({
                 action.mutate({
                   kind: "beats",
                   action: "versions",
-                  body: { version: step.version, content: { beats } },
+                  body: { version: step.version, content: { ...initial, beats } },
                 })
               }
             >

@@ -28,7 +28,19 @@ test("F10-T03: select a hook and carry it to the first beat", async ({ page }) =
   await page.getByRole("button", { name: "Write beat sheet" }).click();
   await expect(
     page.getByRole("list", { name: "Story beats" }).getByRole("listitem").first(),
-  ).toContainText(hooks[1]!.opening);
+  ).toContainText(hooks[1]!.lines[0]!.text);
+});
+
+test("F10-T04: each hook is a whole cold open with its lines, checks and notes", async ({
+  page,
+}) => {
+  await base(page, storyProject());
+  await page.goto("/projects/" + PROJECT_ID + "?step=hooks");
+  await expect(page.getByRole("radio")).toHaveCount(5);
+  await expect(page.getByText("The “you” scenario")).toBeVisible();
+  await page.getByRole("radio").nth(3).check();
+  for (const line of hooks[3]!.lines) await expect(page.getByText(line.text)).toBeVisible();
+  await expect(page.getByText(hooks[3]!.risk)).toBeVisible();
 });
 
 test("F11-T03: reorder, split and merge without losing time", async ({ page, isMobile }) => {
@@ -42,22 +54,24 @@ test("F11-T03: reorder, split and merge without losing time", async ({ page, isM
   });
   await page.goto("/projects/" + PROJECT_ID + "?step=beats");
   const rows = page.getByRole("list", { name: "Story beats" }).getByRole("listitem");
-  const seed = page.getByRole("button", { name: "Move beat 2", exact: true });
-  await expect(rows.nth(1)).toContainText("What holds");
+  // The hook's three lines open the sheet and stay put; the first beat that moves is the fourth.
+  await expect(page.getByRole("button", { name: "Move beat 3", exact: true })).toHaveCount(0);
+  const seed = page.getByRole("button", { name: "Move beat 4", exact: true });
+  await expect(rows.nth(3)).toContainText("What holds");
   await seed.press("ArrowDown");
-  await expect(rows.nth(1)).toContainText("What keeps");
-  await expect(rows.nth(2)).toContainText("0:45");
+  await expect(rows.nth(3)).toContainText("What keeps");
+  await expect(rows.nth(4)).toContainText("0:54");
   if (!isMobile) {
-    await seed.dragTo(rows.nth(2));
-    await expect(rows.nth(1)).toContainText("What holds");
+    await seed.dragTo(rows.nth(4));
+    await expect(rows.nth(3)).toContainText("What holds");
   }
-  await rows.nth(1).getByRole("button", { name: /What/ }).click();
+  await rows.nth(3).getByRole("button", { name: /What/ }).click();
   await page.getByRole("button", { name: "Split beat" }).click();
-  await expect(rows).toHaveCount(10);
-  await rows.nth(1).getByRole("button", { name: /What/ }).click();
+  await expect(rows).toHaveCount(12);
+  await rows.nth(3).getByRole("button", { name: /What/ }).click();
   await page.getByRole("button", { name: "Merge with next" }).click();
-  await expect(rows).toHaveCount(9);
-  await expect(page.getByText("11:00", { exact: true })).toBeVisible();
+  await expect(rows).toHaveCount(11);
+  await expect(page.getByText("11:09", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Save beats" }).click();
   await expect(page.getByRole("button", { name: "Approve beat sheet" })).toBeVisible();
 });

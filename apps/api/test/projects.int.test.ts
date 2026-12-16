@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import { createPrismaClient, type Database } from "@animatrix/db";
 import {
+  hooksContentSchema,
+  openingBeats,
   projectViewSchema,
   studioSchema,
   type LlmJobData,
@@ -210,6 +212,68 @@ describe("projects, steps and the topic queue against real Postgres (M3a)", () =
       .send({ version: at + 1, content })
       .expect(201);
   });
+  it("F11-T03: the beat sheet saves at any length, and its cold open stays the chosen hook", async () => {
+    const server = app();
+    const p = await create(server, { topic: "Solar heat", format: "explainer" });
+    await db.step.updateMany({
+      where: { projectId: p.id, kind: { in: ["pitches", "research", "hooks"] } },
+      data: { state: "approved" },
+    });
+    const hook = {
+      type: "paradox",
+      promise: "The Sun shouldn't shine.",
+      lines: [
+        { text: "The Sun shouldn't be shining.", visual: "The Sun", jobs: ["surprise"] },
+        { text: "So why is it?", visual: "Zoom, then the title card", jobs: ["question"] },
+      ],
+      why: "",
+      risk: "",
+    };
+    const hooks = await db.artefact.create({
+      data: { stepId: step(p, "hooks").id, kind: "hooks" },
+    });
+    const chosen = await db.artefactVersion.create({
+      data: {
+        artefactId: hooks.id,
+        n: 1,
+        createdBy: "ai",
+        choice: 0,
+        content: { hooks: [hook], wpm: 152 },
+      },
+    });
+    await db.artefact.update({ where: { id: hooks.id }, data: { currentVersionId: chosen.id } });
+    await db.step.update({
+      where: { id: step(p, "beats").id },
+      data: { state: "awaiting_review" },
+    });
+    const opening = openingBeats(
+      hooksContentSchema.parse({ hooks: [hook], wpm: 152 }).hooks[0]!,
+      152,
+    );
+    const beat = {
+      act: "The core",
+      question: "How hot?",
+      visual: "A thermometer",
+      change: "It climbs",
+      takeaway: "Very hot",
+      jobs: ["surprise"],
+      seconds: 10,
+      onScreen: "",
+      hero: false,
+    };
+    const path = `${W}/projects/${p.id}/steps/beats/versions`;
+    // Far shorter than 10 minutes: shown on the sheet, never a reason to refuse the edit.
+    await request(server)
+      .post(path)
+      .send({ version: 0, content: { beats: [...opening, beat, beat] } })
+      .expect(201);
+    const changed = [{ ...opening[0]!, line: "Something else." }, ...opening.slice(1), beat];
+    await request(server)
+      .post(path)
+      .send({ version: 1, content: { beats: changed } })
+      .expect(409);
+  });
+
   it("F06-T03: creates a project with every step, the first one ready", async () => {
     const server = app();
     const p = await create(server, { topic: "Why the Sun shines", format: "explainer" });

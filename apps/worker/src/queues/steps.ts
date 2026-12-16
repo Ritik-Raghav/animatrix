@@ -78,7 +78,7 @@ export async function runStep(deps: StepRunDeps, data: StepData, signal: AbortSi
       data.step === "script"
         ? await generateScript(deps, data, brief, signal)
         : data.step === "hooks" || data.step === "beats"
-          ? await generateStory(deps, data, data.step, signal)
+          ? await generateStory(deps, data, data.step, brief, signal)
           : data.step === "research"
             ? await generateResearch(deps, data, brief, signal)
             : await writePitches(deps, data, brief, signal);

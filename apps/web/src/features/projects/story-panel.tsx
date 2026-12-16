@@ -1,6 +1,8 @@
 import {
-  hookSeconds,
+  HOOK_TYPE_LABEL,
+  lintHook,
   hooksContentSchema,
+  type Hook,
   beatsContentSchema,
   researchContentSchema,
   type StepView,
@@ -10,14 +12,17 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Play, Square } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Chip } from "@/components/ui/chip";
 import { cn } from "@/lib/cn";
 import { field } from "../providers/components/add-key-dialog";
 import { useVoicePreview } from "../providers/use-voice-preview";
 import { voiceSetupQuery } from "../providers/voice-api";
 import type { useStepAction } from "./project-api";
 import { BeatSheet } from "./beat-sheet";
+
+type Format = ProjectView["brief"]["format"];
 
 export type StoryProps = {
   step: StepView;
@@ -26,54 +31,145 @@ export type StoryProps = {
   onOpen: (kind: StepKind) => void;
 };
 
-function HookList({ step, action, onOpen }: StoryProps) {
+const clock = (t: number) => Math.floor(t / 60) + ":" + String(Math.round(t % 60)).padStart(2, "0");
+
+function HookDetail({ hook, wpm, format }: { hook: Hook; wpm: number; format: Format }) {
+  const { findings } = lintHook(hook, wpm, format);
+  return (
+    <div className="grid gap-4 pb-1 pt-3 text-14">
+      {hook.promise && (
+        <p>
+          <span className="type-label text-text-2">Promise </span>
+          {hook.promise}
+        </p>
+      )}
+      <ol className="grid gap-3">
+        {hook.lines.map((l, i) => (
+          <li key={i} className="grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-2">
+            <span className="text-13 tabular-nums text-text-2">
+              s{String(i + 1).padStart(2, "0")}
+            </span>
+            <span className="grid gap-0.5">
+              <span className="font-medium">{l.text}</span>
+              <span className="text-13 text-text-2">{l.visual}</span>
+              <span className="text-12 text-text-2">Job: {l.jobs.join(", ")}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      {(hook.why || hook.risk) && (
+        <dl className="grid gap-4 sm:grid-cols-2">
+          {hook.why && (
+            <div>
+              <dt className="type-label text-text-2">Why it works</dt>
+              <dd className="mt-1">{hook.why}</dd>
+            </div>
+          )}
+          {hook.risk && (
+            <div>
+              <dt className="type-label text-text-2">Risk</dt>
+              <dd className="mt-1">{hook.risk}</dd>
+            </div>
+          )}
+        </dl>
+      )}
+      {findings.length > 0 && (
+        <ul className="grid gap-1 border-l-2 border-amber pl-3 text-13">
+          {findings.map((f) => (
+            <li key={f.id}>
+              <span className={f.severity === "error" ? "text-red" : "text-text-2"}>
+                {f.severity === "error" ? "Error" : "Warning"}
+                {f.line ? `, line ${f.line}` : ""}:
+              </span>{" "}
+              {f.code} {f.message}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function HookList({ step, action, onOpen, project }: StoryProps) {
   const voice = useQuery(voiceSetupQuery);
   const preview = useVoicePreview();
+  const name = useId();
   const [selected, setSelected] = useState(step.current?.choice ?? 0);
   const parsed = hooksContentSchema.safeParse(step.current?.content);
   if (!parsed.success) return <p role="alert">This version can’t be read. Write another set.</p>;
   const { hooks, wpm } = parsed.data;
+  const format = project.brief.format;
   const approved = step.state === "approved";
   const saved = voice.data?.voice;
+  const chosen = hooks[selected] ?? hooks[0]!;
   return (
     <div className="grid gap-4">
-      <p className="text-13 text-text-2">Time to the first reveal at {wpm} words per minute.</p>
-      <fieldset className="min-w-0 divide-y divide-rule border-y border-rule">
+      <p className="text-13 text-text-2">
+        Each is checked like the script, at {wpm} words per minute. The one you pick opens the beat
+        sheet and the script as written.
+      </p>
+      <fieldset className="min-w-0 border-y border-rule">
         <legend className="sr-only">Cold opens</legend>
-        {hooks.map((hook, i) => (
-          <label
-            key={hook.style}
-            className={cn(
-              "grid grid-cols-[auto_1fr_auto] items-start gap-3 border-l-2 px-3 py-4",
-              selected === i ? "border-blue bg-blue-wash" : "border-transparent",
-              !approved && "cursor-pointer hover:bg-panel-2",
-            )}
-          >
-            <input
-              type="radio"
-              className="mt-1 size-4 accent-blue"
-              name="cold-open"
-              checked={selected === i}
-              disabled={approved}
-              onChange={() => {
-                preview.stop();
-                setSelected(i);
-              }}
-            />
-            <span className="grid min-w-0 gap-1 wrap-anywhere">
-              <span className="type-label text-text-2">
-                {hook.style === "you scenario"
-                  ? "You scenario"
-                  : hook.style[0]!.toUpperCase() + hook.style.slice(1)}
-              </span>
-              <span className="text-16 font-semibold">{hook.opening}</span>
-              <span className="text-14 text-text-2">{hook.visual}</span>
-            </span>
-            <span className="text-13 tabular-nums">
-              {hookSeconds(hook.opening, wpm).toFixed(1)} s
-            </span>
-          </label>
-        ))}
+        <ol className="divide-y divide-rule">
+          {hooks.map((hook, i) => {
+            const on = selected === i;
+            const { findings, firstSurprise, end } = lintHook(hook, wpm, format);
+            const errors = findings.filter((f) => f.severity === "error").length;
+            return (
+              <li key={i} className={cn(on && "bg-blue-wash")}>
+                <label
+                  className={cn(
+                    "grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3 border-l-2 px-3 py-3.5 sm:px-4",
+                    on ? "border-blue" : "border-transparent",
+                    !approved && "cursor-pointer",
+                    !approved && !on && "hover:bg-panel-2",
+                  )}
+                >
+                  <input
+                    type="radio"
+                    className="mt-1 size-4 accent-blue"
+                    name={name}
+                    checked={on}
+                    disabled={approved && !on}
+                    onChange={() => {
+                      preview.stop();
+                      setSelected(i);
+                    }}
+                  />
+                  <span className="grid min-w-0 gap-1 wrap-anywhere">
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="type-label text-text-2">
+                        {HOOK_TYPE_LABEL[hook.type] ?? hook.type}
+                      </span>
+                      {approved && step.current?.choice === i && <Chip tone="done">Chosen</Chip>}
+                    </span>
+                    {/* Open, the hook's lines are listed in full below. */}
+                    {!on && <span className="text-16 font-semibold">{hook.lines[0]!.text}</span>}
+                    <span className="text-13 tabular-nums text-text-2">
+                      {firstSurprise === null
+                        ? "No line is tagged surprise"
+                        : `The claim lands at ${clock(firstSurprise)}`}
+                      {`, the title card at ${clock(end)}, with `}
+                      {errors ? (
+                        <span className="text-red">
+                          {errors} checker {errors === 1 ? "error" : "errors"}
+                        </span>
+                      ) : (
+                        "no checker errors"
+                      )}
+                      .
+                    </span>
+                  </span>
+                </label>
+                {on && (
+                  <div className="pb-3 pl-[3.25rem] pr-3 sm:pr-4">
+                    <HookDetail hook={hook} wpm={wpm} format={format} />
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ol>
       </fieldset>
       <div className="flex flex-wrap items-center gap-2">
         {approved ? (
@@ -120,7 +216,13 @@ function HookList({ step, action, onOpen }: StoryProps) {
             onClick={() =>
               preview.state
                 ? preview.stop()
-                : void preview.play({ ...saved, text: hooks[selected]!.opening })
+                : void preview.play({
+                    ...saved,
+                    text: chosen.lines
+                      .map((l) => l.text)
+                      .join(" ")
+                      .slice(0, 1000),
+                  })
             }
           >
             {preview.state?.phase === "loading"
@@ -152,7 +254,8 @@ export function StoryPanel(props: StoryProps) {
     project.steps.find((s) => s.kind === "research")?.current?.content,
   );
   const facts = research.data?.facts ?? [];
-  const usable = facts.filter((f) => !f.disputed && f.verifiedBy !== "unverified").length;
+  const usable = facts.filter((f) => !f.disputed).length;
+  const verified = facts.filter((f) => !f.disputed && f.verifiedBy !== "unverified").length;
   const beats = beatsContentSchema.safeParse(step.current?.content);
   return (
     <div className="grid min-w-0 gap-4 text-14">
@@ -160,12 +263,12 @@ export function StoryPanel(props: StoryProps) {
         <div className="grid gap-2 border-y border-rule py-4">
           <p>
             {hooks
-              ? "Compare five openings and the first image viewers will see."
-              : "Start with your chosen hook and map each act to a sequence of shots."}
+              ? "Five genuinely different cold opens, each the first 20 to 30 seconds with its visuals. You pick one."
+              : "Design the whole video as beats before any narration: the question each raises, its picture and what the viewer understands. Your hook's lines open it."}
           </p>
           <p className="text-text-2">
-            {usable} of {facts.length} facts available. Disputed and unverified facts stay out of
-            the draft.
+            {usable} of {facts.length} facts available, {verified} verified. Disputed facts stay out
+            of the draft.
           </p>
           {!usable && (
             <button
@@ -181,7 +284,7 @@ export function StoryPanel(props: StoryProps) {
         (hooks ? (
           <HookList {...props} />
         ) : beats.success ? (
-          <BeatSheet {...props} initial={beats.data.beats} onDirty={setDirty} />
+          <BeatSheet {...props} initial={beats.data} onDirty={setDirty} />
         ) : (
           <p role="alert">This beat sheet can’t be read. Write another draft.</p>
         ))}

@@ -1,133 +1,286 @@
 import { z } from "zod";
-export const hookStyles = [
-  "question",
-  "impossible fact",
-  "you scenario",
-  "demonstration",
-  "countdown",
-] as const;
-const line = z.string().trim().min(1).max(400);
-export const hookSchema = z.object({ style: z.enum(hookStyles), opening: line, visual: line });
-export type Hook = z.infer<typeof hookSchema>;
-export function hookSeconds(opening: string, wpm: number) {
-  return (opening.trim().split(/\s+/).length * 60) / wpm;
-}
-export function similarHooks(a: string, b: string) {
-  const words = (s: string) => new Set(s.toLowerCase().match(/[\p{L}\p{N}]+/gu));
-  const left = words(a),
-    right = words(b);
-  const common = [...left].filter((w) => right.has(w)).length;
-  return (2 * common) / Math.max(1, left.size + right.size) >= 0.8;
-}
-export const hookDraftSchema = z.object({ hooks: z.array(hookSchema) });
-export const hooksContentSchema = hookDraftSchema
-  .extend({ wpm: z.number().positive().max(500) })
-  .refine(
-    ({ hooks, wpm }) =>
-      hooks.length === 5 &&
-      new Set(hooks.map((h) => h.style)).size === 5 &&
-      hooks.every(
-        (h, i) =>
-          hookSeconds(h.opening, wpm) <= 5 &&
-          !hooks.slice(0, i).some((prev) => similarHooks(h.opening, prev.opening)),
-      ),
-    "Use five distinct styles and land every opening within five seconds.",
-  );
-export type HooksContent = z.infer<typeof hooksContentSchema>;
+import { JOBS, lintScriptReport, OUTRO_SECONDS, SURPRISE_ERR, SURPRISE_WARN } from "./script-lint";
+import { scriptSettings } from "./script";
 
-const detail = z.string().trim().min(1).max(1500);
-const beatSchema = z.object({
-  question: detail,
-  visual: detail,
-  change: detail,
-  takeaway: detail,
-  job: detail,
-  seconds: z.int().positive().max(840),
-  surprise: z.boolean(),
+/*
+ * Steps 2a and 2b as the playbook runs them (PLAYBOOK sections 3 and 12): the hook lab writes
+ * five genuinely different cold opens in the script format, each checked by script_lint, and
+ * the beat sheet designs the whole video as beats, the chosen hook's lines first.
+ */
+
+export type Job = (typeof JOBS)[number];
+
+/** Section 12's five kinds of hook: "5 genuinely different hooks, not 5 wordings of one". */
+export const HOOK_TYPES = [
+  "paradox",
+  "you scenario",
+  "impossible number",
+  "visual demonstration",
+  "wrong obvious answer",
+] as const;
+export const HOOK_TYPE_LABEL: Record<string, string> = {
+  paradox: "The paradox",
+  "you scenario": "The “you” scenario",
+  "impossible number": "The impossible number",
+  "visual demonstration": "The visual demonstration",
+  "wrong obvious answer": "The question with a wrong obvious answer",
+};
+
+const jobs = z.array(z.enum(JOBS));
+const draftHookLine = z.object({
+  text: z.string().describe("The narration, one line, numbers spelled out as spoken"),
+  visual: z.string().describe("What the picture does: the metaphor and what changes on screen"),
+  jobs: jobs.describe("The line's jobs"),
 });
-export type Beat = z.infer<typeof beatSchema>;
-export const beatDraftSchema = z.object({ beats: z.array(beatSchema) });
-export const beatsContentSchema = z.object({ beats: z.array(beatSchema).min(2).max(100) });
-export type BeatsContent = z.infer<typeof beatsContentSchema>;
-export function openingBeat(hook: Hook, wpm: number): Beat {
+const draftHook = z.object({
+  type: z.enum(HOOK_TYPES),
+  promise: z.string().describe("What the title and thumbnail promise"),
+  lines: z.array(draftHookLine).describe("The cold open, 3 to 6 lines, about 20 to 30 seconds"),
+  why: z.string().describe("Why it works, in a sentence or two"),
+  risk: z.string().describe("Its main risk, in a sentence"),
+});
+export const hookDraftSchema = z.object({ hooks: z.array(draftHook) });
+
+const text = z.string().trim().min(1).max(400);
+const detail = z.string().trim().min(1).max(1500);
+const hookLineSchema = z.object({ text, visual: detail, jobs: jobs.min(1).max(7) });
+/** Hooks written before the full cold opens were one opening line with one picture. */
+function legacyHook(v: unknown) {
+  if (!v || typeof v !== "object" || "lines" in v || !("opening" in v)) return v;
+  const old = v as { style?: string; opening?: string; visual?: string };
   return {
-    question: hook.opening,
-    visual: hook.visual,
-    change: hook.visual,
-    takeaway: hook.opening,
-    job: "Cold open",
-    seconds: Math.ceil(hookSeconds(hook.opening, wpm)),
-    surprise: true,
+    type: old.style ?? "paradox",
+    promise: "",
+    lines: [{ text: old.opening, visual: old.visual, jobs: ["surprise"] }],
+    why: "",
+    risk: "",
   };
 }
-// Keep the opening fixed. Distribute the outline's remaining seconds by relative beat length.
-export function fitBeats(first: Beat, body: Beat[], target: number) {
-  const free = target - first.seconds - body.length;
-  if (!body.length || free < 0 || body.length >= 100)
-    throw Error("The beat count doesn't fit the outline.");
-  const weight = body.reduce((n, b) => n + b.seconds, 0);
-  let used = 0,
-    elapsed = 0;
-  return [
-    first,
-    ...body.map((b) => {
-      used += b.seconds;
-      const end = Math.round((used * free) / weight);
-      const seconds = 1 + end - elapsed;
-      elapsed = end;
-      return { ...b, seconds };
-    }),
-  ];
+export const hookSchema = z.preprocess(
+  legacyHook,
+  z.object({
+    type: z.string().trim().min(1).max(60),
+    promise: z.string().trim().max(300),
+    lines: z.array(hookLineSchema).min(1).max(8),
+    why: z.string().trim().max(1000),
+    risk: z.string().trim().max(1000),
+  }),
+);
+export type Hook = z.infer<typeof hookSchema>;
+export const hooksContentSchema = z.object({
+  hooks: z.array(hookSchema).min(1).max(5),
+  wpm: z.number().positive().max(500),
+});
+export type HooksContent = z.infer<typeof hooksContentSchema>;
+
+/** A hook as script content, so script_lint checks it the way it checks the script. */
+export function hookScript(hook: Hook) {
+  return {
+    researchVersion: "",
+    promise: hook.promise,
+    lines: hook.lines.map((l, i) => ({
+      id: `l${i + 1}`,
+      section: "Cold open",
+      text: l.text,
+      visual: l.visual,
+      job: l.jobs.join(", "),
+      surprise: l.jobs.includes("surprise"),
+      facts: [],
+      transition: false,
+      opens: "",
+      closes: "",
+    })),
+  };
 }
-export function pacing(beats: Beat[]) {
+
+/** script_lint on one hook: findings by line number (0 for the whole hook) and its timing. */
+export function lintHook(hook: Hook, wpm: number, format: "explainer" | "short") {
+  const { findings, stats } = lintScriptReport(hookScript(hook), {
+    settings: scriptSettings({ wordsPerMinute: wpm }),
+    format,
+    checkLength: false,
+  });
+  return {
+    findings: findings.map((f) => ({ ...f, line: f.lineId ? Number(f.lineId.slice(1)) : 0 })),
+    firstSurprise: stats.firstSurprise,
+    end: stats.hookEnd,
+  };
+}
+
+export function speechSeconds(line: string, wpm: number) {
+  return (line.trim().split(/\s+/).filter(Boolean).length * 60) / wpm;
+}
+
+// ─── Beat sheet (step 2b) ────────────────────────────────────────────────────
+
+const draftBeat = z.object({
+  act: z.string().describe("The act this beat belongs to"),
+  question: z.string().describe("The question the beat raises in the viewer"),
+  visual: z.string().describe("The picture: a physical metaphor, not a diagram with labels"),
+  change: z.string().describe("What changes on screen"),
+  takeaway: z.string().describe("What the viewer understands when it does"),
+  jobs: jobs.describe("The beat's jobs"),
+  seconds: z.number().describe("Rough seconds"),
+  onScreen: z.string().describe("At most one short on-screen text, or empty"),
+  hero: z.boolean().describe("A shot beautiful enough to be a thumbnail"),
+});
+const draftOpening = draftBeat.pick({ question: true, change: true, takeaway: true, onScreen: true, hero: true }); // prettier-ignore
+const visualRule = z.object({ element: z.string(), rule: z.string() });
+export const beatDraftSchema = z.object({
+  visualLanguage: z.array(visualRule).describe("One rule for each recurring element"),
+  coldOpen: z.array(draftOpening).describe("One entry for each of the hook's lines, in order"),
+  beats: z.array(draftBeat).describe("The beats after the cold open, in act order"),
+});
+
+/** Beats written before tags and acts had one free-text job and a surprise flag. */
+function legacyBeat(v: unknown) {
+  if (!v || typeof v !== "object" || Array.isArray((v as { jobs?: unknown }).jobs)) return v;
+  const old = v as { job?: string; surprise?: boolean };
+  const found = JOBS.filter((j) => old.job?.toLowerCase().includes(j));
+  const tags = [...new Set<Job>([...(old.surprise ? ["surprise" as const] : []), ...found])];
+  return { ...v, act: "", jobs: tags.length ? tags : ["answer"] };
+}
+const beatSchema = z.preprocess(
+  legacyBeat,
+  z.object({
+    act: z.string().trim().max(160).default(""),
+    question: detail,
+    visual: detail,
+    change: detail,
+    takeaway: detail,
+    jobs: jobs.min(1).max(7),
+    seconds: z.int().positive().max(840),
+    onScreen: z.string().trim().max(300).default(""),
+    hero: z.boolean().default(false),
+    /** The narration fixed by the chosen hook: only the cold open's beats have it. */
+    line: z.string().trim().max(400).optional(),
+  }),
+);
+export type Beat = z.infer<typeof beatSchema>;
+export const beatsContentSchema = z.object({
+  visualLanguage: z
+    .array(z.object({ element: z.string().trim().min(1).max(80), rule: detail }))
+    .max(16)
+    .default([]),
+  beats: z.array(beatSchema).min(2).max(120),
+});
+export type BeatsContent = z.infer<typeof beatsContentSchema>;
+
+export const isSurprise = (b: Pick<Beat, "jobs">) => b.jobs.includes("surprise");
+
+/** The cold open's beats: one per line of the chosen hook, "fixed from hook A" (video 4). */
+export function openingBeats(
+  hook: Hook,
+  wpm: number,
+  notes: z.infer<typeof draftOpening>[] = [],
+): Beat[] {
+  return hook.lines.map((l, i) => {
+    const n = notes[i];
+    return {
+      act: "Cold open",
+      question: n?.question.trim() || l.text,
+      visual: l.visual,
+      change: n?.change.trim() || l.visual,
+      takeaway: n?.takeaway.trim() || l.text,
+      jobs: l.jobs,
+      seconds: Math.max(1, Math.round(speechSeconds(l.text, wpm))),
+      onScreen: n?.onScreen.trim() ?? "",
+      hero: n?.hero ?? false,
+      line: l.text,
+    };
+  });
+}
+
+/** How many leading beats come from the hook and stay fixed. */
+export const fixedBeats = (beats: Beat[]) => {
+  const i = beats.findIndex((b) => b.line === undefined);
+  return i < 0 ? beats.length : i;
+};
+
+/** Whether the sheet still starts with the chosen hook, line for line, and only there. */
+export function opensWithHook(beats: Beat[], hook: Hook) {
+  const n = fixedBeats(beats);
+  return (
+    n === hook.lines.length &&
+    hook.lines.every((l, i) => beats[i]!.line === l.text) &&
+    beats.slice(n).every((b) => b.line === undefined)
+  );
+}
+
+/**
+ * Surprises over time, as script_lint counts them: a gap over 45 s is a warning and over 60 s an
+ * error ("a surprise every 30–45 s, never more than 60 s apart").
+ */
+export function pacing(beats: Pick<Beat, "jobs" | "seconds">[]) {
   let total = 0,
     last = 0;
-  const gaps: { start: number; end: number }[] = [];
+  const gaps: { start: number; end: number; severity: "warning" | "error" }[] = [];
+  const gap = (start: number, end: number) => {
+    if (end - start > SURPRISE_WARN)
+      gaps.push({ start, end, severity: end - start > SURPRISE_ERR ? "error" : "warning" });
+  };
   const starts = beats.map((b) => {
     const start = total;
-    if (b.surprise) {
-      if (start - last > 45) gaps.push({ start: last, end: start });
+    if (isSurprise(b)) {
+      gap(last, start);
       last = start;
     }
     total += b.seconds;
     return start;
   });
-  if (total - last > 45) gaps.push({ start: last, end: total });
+  gap(last, total);
   return { starts, gaps, total };
 }
+
+/** The estimated finished length: the beats plus the end screen (a Short has none). */
+export function finalSeconds(total: number, format: "explainer" | "short") {
+  return total + (format === "explainer" ? OUTRO_SECONDS : 0);
+}
+
 export function moveBeat(beats: Beat[], from: number, to: number) {
-  if (from < 1 || from >= beats.length || to < 1 || to >= beats.length || from === to) return beats;
+  const first = fixedBeats(beats);
+  if (from < first || from >= beats.length || to < first || to >= beats.length || from === to)
+    return beats;
   const updated = beats.slice();
   updated.splice(to, 0, ...updated.splice(from, 1));
   return updated;
 }
 export function splitBeat(beats: Beat[], i: number) {
   const b = beats[i];
-  if (!b || i < 1 || b.seconds < 2 || beats.length >= 100) return beats;
+  if (!b || i < fixedBeats(beats) || b.seconds < 2 || beats.length >= 120) return beats;
   const updated = beats.slice();
   updated.splice(
     i,
     1,
     { ...b, seconds: Math.ceil(b.seconds / 2) },
-    { ...b, seconds: Math.floor(b.seconds / 2), surprise: false },
+    {
+      ...b,
+      seconds: Math.floor(b.seconds / 2),
+      jobs: b.jobs.filter((j) => j !== "surprise").length
+        ? b.jobs.filter((j) => j !== "surprise")
+        : ["answer"],
+      hero: false,
+    },
   );
   return updated;
 }
 export function mergeBeat(beats: Beat[], i: number) {
   const a = beats[i],
     b = beats[i + 1];
-  if (!a || !b || i < 1) return beats;
-  const combined = (k: "question" | "visual" | "change" | "takeaway" | "job") =>
-    a[k] === b[k] ? a[k] : a[k] + " " + b[k];
+  if (!a || !b || i < fixedBeats(beats)) return beats;
+  const combined = (k: "question" | "visual" | "change" | "takeaway" | "onScreen") =>
+    a[k] === b[k] || !b[k] ? a[k] : !a[k] ? b[k] : a[k] + " " + b[k];
   const updated = beats.slice();
   updated.splice(i, 2, {
+    act: a.act,
     question: combined("question"),
     visual: combined("visual"),
     change: combined("change"),
     takeaway: combined("takeaway"),
-    job: combined("job"),
+    jobs: [...new Set([...a.jobs, ...b.jobs])],
     seconds: a.seconds + b.seconds,
-    surprise: a.surprise || b.surprise,
+    onScreen: combined("onScreen").slice(0, 300),
+    hero: a.hero || b.hero,
   });
   return updated;
 }

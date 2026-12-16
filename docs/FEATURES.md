@@ -334,6 +334,8 @@ Every adapter converts its output to 48 kHz mono 16-bit WAV with ffmpeg, which t
 
 **Built (M3a).** Inside a project, **Write pitches** (3 to 10, 5 by default) runs the Pitches stage's model chain as a `step_run` job. The prompt carries the brief, the creator's note when they asked for changes, and earlier video titles to avoid. The pitches form one choice; the selected one shows its journey, surprises and reveal. **Use this pitch** names the video after it and opens Research; **Request changes** sends a note and writes again; **Write again** keeps the old set as an earlier version. Combining pitches, "more like this" and the curiosity score remain planned.
 
+**Same flow as video-studio (16 December).** The pitch prompt is the Playbook's step 0 and section 12, as the topic queue's pitches were written: the hook is the strangest true claim said to "you", the journey has a destination and an on-screen progress device with a surprise roughly every 40 seconds, and each pitch also gives its ending, why it holds viewers and its fact notes. Explainers get 5 to 9 stops (Shorts 3 or 4); a different count is a warning, never a block.
+
 **Purpose:** generate strong video ideas.
 
 **Variations**
@@ -362,6 +364,8 @@ Every adapter converts its output to 48 kHz mono 16-bit WAV with ffmpeg, which t
 For **Draft research**, add up to five article links or three PDFs, optionally enable Gemini API web search, then submit. Gemini search requires Gemini API first in the Research model list and uses a separate request. All Research models can work from supplied text. Each PDF can contain up to 100 pages and 30,000 extracted characters within 2 MB. Scans need OCR first. The source form keeps its inputs while the step stays open. After navigating away, supply sources again for a new run.
 
 The review table shows claims, values, quotations, links or PDF pages, confidence and verification. An AI quote match means at least 85% of consecutive words match in order with matching numbers. Check the interpretation separately. **Edit fact** saves a version, lets you replace the citation with a URL, and clears verification on changes unless you explicitly verify it. Disputed facts remain unverified. The outline totals 10–14 minutes for explainers or 30–60 seconds for Shorts. Approval opens the Hook lab checkpoint.
+
+**Same flow as video-studio (16 December).** As research.md had it, the draft also gives the one-sentence idea, the journey's destination and progress device, and the packaging decided before the script (title options and thumbnail concepts); each act lists its key visuals, and up to 30 facts are drafted. The 10–14 minute length rule is shown under the outline as a note. It no longer fails the draft or refuses an edit: the creator decides, as in the Playbook.
 
 **Variations**
 
@@ -394,6 +398,8 @@ The review table shows claims, values, quotations, links or PDF pages, confidenc
 
 **Built in M3c.** After approving Research, select **Go to Hook lab**. Write five openings from the approved pitch and usable facts. Disputed and unverified facts are excluded. Each opening pairs a line with a visual and an estimated time to finish the line. The estimate uses the workspace pace or 150 words per minute. Select a line to preview it with the default voice, or choose a voice on AI providers. **Use this hook** saves the choice for the beat sheet. The optional animatic remains planned.
 
+**Same flow as video-studio (16 December).** As hooks.md had it, each of the five is a whole cold open (the first 20 to 30 seconds, 3 to 6 lines with a visual and job tags each, ending on the title card) with its promise, why it works and its risk. One of each of section 12's types: the paradox, the "you" scenario, the impossible number, the visual demonstration and the question with a wrong obvious answer. Every hook is checked by the script checker (`script_lint`), and the writer revises any with errors (up to two rounds) before they are shown; each row shows when the claim lands, when the title card comes and the checker's count. The chosen hook's lines and promise open the beat sheet and the script exactly as written. This replaces the first build's one-line openings, its "countdown" style and its job failures for openings over 5 seconds or too similar, which the Playbook never had.
+
 **Variations**
 
 - 5 different cold opens, each with its visual idea and the moment its strangest claim lands.
@@ -403,11 +409,12 @@ The review table shows claims, values, quotations, links or PDF pages, confidenc
 
 **Tests**
 
-| ID      | Level | Test                                                                                        |
-| ------- | ----- | ------------------------------------------------------------------------------------------- |
-| F10-T01 | U     | Hook timing estimate: the strangest claim is within 5 s at the workspace's words per minute |
-| F10-T02 | U     | The 5 hooks are diverse (pairwise similarity < 0.8)                                         |
-| F10-T03 | E     | Pick a hook → it becomes the beat sheet's opening beat                                      |
+| ID      | Level | Test                                                                                                       |
+| ------- | ----- | ---------------------------------------------------------------------------------------------------------- |
+| F10-T01 | U     | Each hook is checked by `script_lint` like the script (video 4's Hook A passes; a late claim is HOOK-LATE) |
+| F10-T02 | U     | Hooks and beats saved before the full cold opens still read                                                |
+| F10-T03 | E     | Pick a hook → its lines become the beat sheet's opening beats                                              |
+| F10-T04 | E     | Each hook shows its lines, visuals, checks, why it works and its risk                                      |
 
 ---
 
@@ -417,6 +424,8 @@ The review table shows claims, values, quotations, links or PDF pages, confidenc
 
 **Built in M3c.** The chosen hook is fixed at the start. Remaining beats share the rest of the approved outline’s duration. Drag a handle or press its up and down arrows to reorder. Open a beat to edit its fields and duration, split it in two, merge it with its successor or mark a surprise. A split keeps the original text in both halves for rewriting. The chart marks surprises at the start of a beat and highlights gaps over 45 seconds, including the ending. **Save beats** writes a version before approval. Save edits before leaving the step.
 
+**Same flow as video-studio (16 December).** As beats.md had it: a visual-language table (one rule per recurring element), the cold open as one beat per line of the chosen hook (fixed), then beats grouped into acts, each with its question, picture, what changes, what the viewer understands, job tags, on-screen text, a ★ for thumbnail-worthy shots and rough seconds. The model's rough times are kept (no rescaling to the outline). Surprise gaps follow the checker: over 45 seconds is a warning and over 60 an error. The estimated length (with the 20-second end screen) is shown against the 10–14 minute rule as a note; neither the length nor the gaps refuse a save or an approval.
+
 **Variations**
 
 - Each beat: the question it raises, the visual metaphor, what changes on screen, what the viewer understands, its job, rough seconds.
@@ -425,11 +434,11 @@ The review table shows claims, values, quotations, links or PDF pages, confidenc
 
 **Tests**
 
-| ID      | Level | Test                                                            |
-| ------- | ----- | --------------------------------------------------------------- |
-| F11-T01 | U     | Gap detector flags any stretch over 45 s without a surprise     |
-| F11-T02 | U     | Total beat time is within the target length                     |
-| F11-T03 | E     | Reorder beats with mouse and keyboard; the pacing chart updates |
+| ID      | Level | Test                                                                                                |
+| ------- | ----- | --------------------------------------------------------------------------------------------------- |
+| F11-T01 | U     | Gap detector warns over 45 s and errors over 60 s without a surprise, including the ending          |
+| F11-T02 | U     | The hook's lines open the sheet and stay fixed through moves, splits and merges                     |
+| F11-T03 | I/E   | Reorder beats with mouse and keyboard; a sheet saves at any length but not with a changed cold open |
 
 ---
 

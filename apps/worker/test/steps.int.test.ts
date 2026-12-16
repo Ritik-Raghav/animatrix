@@ -6,7 +6,7 @@ import { createPrismaClient, type Database } from "@animatrix/db";
 import {
   eventsChannel,
   initialStates,
-  hookStyles,
+  HOOK_TYPES,
   pitchesContentSchema,
   QUEUE_PREFIX,
   STEP_KINDS,
@@ -27,6 +27,10 @@ const pitch = (n: number) => ({
   journey: ["One", "Two", "Three"],
   surprises: ["A surprise"],
   reveal: "A reveal.",
+  progress: "A dial",
+  ending: "An ending.",
+  why: "It holds.",
+  factNotes: "None.",
 });
 
 /** A model that writes as many pitches as it's asked for, after `delayMs`. */
@@ -55,7 +59,7 @@ const writer = (provider: LlmProviderId, _options: AdapterOptions = {}): LlmAdap
                 promise: "Why stars shine",
                 lines: [
                   {
-                    beat: 2,
+                    beat: 3,
                     act: "Act one",
                     text: "Stars shine.",
                     jobs: ["answer"],
@@ -71,19 +75,46 @@ const writer = (provider: LlmProviderId, _options: AdapterOptions = {}): LlmAdap
               }
             : req.system?.startsWith("Cut unnecessary")
               ? { text: "Light." }
-              : req.system?.includes("five cold opens")
-                ? { hooks: hookStyles.map((style) => ({ style, opening: style, visual: "Look" })) }
-                : req.system?.includes("beat one")
+              : req.system?.includes("genuinely different cold opens")
+                ? {
+                    hooks: HOOK_TYPES.map((type) => ({
+                      type,
+                      promise: `${type} promise`,
+                      lines: [
+                        { text: type, visual: "Look", jobs: ["surprise"] },
+                        {
+                          text: "Why does it shine?",
+                          visual: "Zoom, then the title card",
+                          jobs: ["question"],
+                        },
+                      ],
+                      why: "Strange.",
+                      risk: "Plain.",
+                    })),
+                  }
+                : req.system?.includes("Design the whole video as beats")
                   ? {
+                      visualLanguage: [{ element: "The Sun", rule: "Always gold" }],
+                      coldOpen: [
+                        {
+                          question: "Already?",
+                          change: "Zoom",
+                          takeaway: "Hot",
+                          onScreen: "",
+                          hero: true,
+                        },
+                      ],
                       beats: [
                         {
+                          act: "Act one",
                           question: "Why?",
                           visual: "Star",
                           change: "Zoom",
                           takeaway: "Hot",
-                          job: "Reveal",
+                          jobs: ["answer"],
                           seconds: 40,
-                          surprise: false,
+                          onScreen: "",
+                          hero: false,
                         },
                       ],
                     }
@@ -98,9 +129,14 @@ const writer = (provider: LlmProviderId, _options: AdapterOptions = {}): LlmAdap
                             confidence: "high",
                           },
                         ],
+                        idea: "Stars are slow fires.",
+                        destination: "The core",
+                        progress: "A depth gauge",
+                        titles: ["Why Stars Shine"],
+                        thumbnails: ["A glowing core; WHY SHINE?"],
                         acts: [
-                          { title: "Start", summary: "Light", seconds: 300 },
-                          { title: "End", summary: "Heat", seconds: 340 },
+                          { title: "Start", summary: "Light", visuals: "Glow", seconds: 300 },
+                          { title: "End", summary: "Heat", visuals: "Core", seconds: 340 },
                         ],
                       }
                     : { pitches: Array.from({ length: count }, (_, i) => pitch(i + 1)) },
@@ -282,7 +318,9 @@ describe("pipeline steps on the llm queue (M3a, F08)", () => {
       expect(saved.state).toBe("awaiting_review");
       expect(saved.artefacts[0]?.currentVersion?.content).toMatchObject({
         facts: [{ verifiedBy: "ai", source: { name: "Sun.pdf", page: 2 } }],
-        acts: [{ seconds: 300 }, { seconds: 340 }],
+        idea: "Stars are slow fires.",
+        titles: ["Why Stars Shine"],
+        acts: [{ seconds: 300, visuals: "Glow" }, { seconds: 340 }],
       });
       if (!account) {
         await db.step.update({ where: { id: target.id }, data: { state: "approved" } });
@@ -313,17 +351,35 @@ describe("pipeline steps on the llm queue (M3a, F08)", () => {
             await db.artefactVersion.update({ where: { id: v.id }, data: { choice: 3 } });
             await db.step.update({ where: { id: current.id }, data: { state: "approved" } });
           } else if (kind === "beats") {
+            // The chosen hook's lines open the sheet as written; the model's beats keep their
+            // rough times (no rescaling to the outline).
             expect(v.content).toMatchObject({
-              beats: [{ question: "demonstration", seconds: 1 }, { seconds: 639 }],
+              visualLanguage: [{ element: "The Sun" }],
+              beats: [
+                {
+                  line: "visual demonstration",
+                  act: "Cold open",
+                  question: "Already?",
+                  hero: true,
+                },
+                { line: "Why does it shine?", jobs: ["question"] },
+                { act: "Act one", seconds: 40, jobs: ["answer"] },
+              ],
             });
             await db.step.update({ where: { id: current.id }, data: { state: "approved" } });
           } else {
             // Job tags, acts and the promise, as the Playbook's script format has them; the
             // checker's findings went back to the writer, whose reasons are kept as notes.
             expect(v.content).toMatchObject({
-              promise: "Why stars shine",
+              promise: "visual demonstration promise",
               lines: [
-                { text: "demonstration", section: "Cold open", job: "surprise", surprise: true },
+                {
+                  text: "visual demonstration",
+                  section: "Cold open",
+                  job: "surprise",
+                  surprise: true,
+                },
+                { text: "Why does it shine?", section: "Cold open", job: "question" },
                 { text: "Stars shine.", facts: [1], section: "Act one", job: "answer" },
               ],
               notes: [{ code: "TOO-SHORT", lineId: "" }],
@@ -366,7 +422,7 @@ describe("pipeline steps on the llm queue (M3a, F08)", () => {
       n: 1,
       createdBy: "ai",
       modelUsed: "granite4.2:3b",
-      promptVersion: "pitches@1",
+      promptVersion: "pitches@2",
       note: "More about lasers",
     });
     expect(pitchesContentSchema.parse(version.content).pitches).toHaveLength(4);

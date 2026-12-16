@@ -24,13 +24,8 @@ import {
   updateProjectBodySchema,
   hooksContentSchema,
   beatsContentSchema,
-  pacing,
-  openingBeat,
+  opensWithHook,
   type ResearchInput,
-  researchContentSchema,
-  totalSeconds,
-  durationRange,
-  projectBriefSchema,
   type ActivityView,
   type JobListItem,
   type StepAction,
@@ -654,26 +649,15 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
   ) {
     const schema = (STEP_CONTENT as Partial<Record<StepKind, z.ZodType>>)[kind];
     if (!schema) throw HttpError.conflict(`${LABEL[kind]} can't be edited yet.`);
-    if (kind === "research") {
-      const draft = researchContentSchema.parse(content);
-      const [min, max] = durationRange(projectBriefSchema.parse(row.brief).format);
-      if (totalSeconds(draft) < min || totalSeconds(draft) > max)
-        throw HttpError.validation([], "Check the outline duration.");
-    }
     if (kind === "beats") {
+      // The cold open's beats are the chosen hook's lines and stay as written. The length and
+      // the surprise gaps are shown on the sheet, never enforced: the creator decides.
       const { beats } = beatsContentSchema.parse(content);
-      const [min, max] = durationRange(projectBriefSchema.parse(row.brief).format);
-      const { total } = pacing(beats);
-      if (total < min || total > max)
-        throw HttpError.validation([], `Keep the beat sheet between ${min} and ${max} seconds.`);
       const version = row.steps.find((s) => s.kind === "hooks")?.artefacts[0]?.currentVersion;
-      const hooks = hooksContentSchema.safeParse(version?.content);
-      const hook = hooks.success ? hooks.data.hooks[version?.choice ?? -1] : null;
-      if (
-        !hook ||
-        !hooks.success ||
-        JSON.stringify(openingBeat(hook, hooks.data.wpm)) !== JSON.stringify(beats[0])
-      )
+      const hook = hooksContentSchema.safeParse(version?.content).data?.hooks[
+        version?.choice ?? -1
+      ];
+      if (!hook || !opensWithHook(beats, hook))
         throw HttpError.conflict("The opening changed. Write the beat sheet again.");
     }
     const parsed = schema.safeParse(content);
