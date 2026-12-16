@@ -85,6 +85,13 @@
       "type": "number",
       "exclusiveMinimum": 0
     },
+    "recordings": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "transcribe": {
       "type": "boolean"
     },

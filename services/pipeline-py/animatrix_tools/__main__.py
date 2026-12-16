@@ -12,8 +12,10 @@ from pathlib import Path
 from .contract import ToolInputError, progress
 
 TOOLS = {
+    "video_studio": "animatrix_tools.tools.video_studio",
     "voice_qc": "animatrix_tools.tools.voice_qc",
     "voice_rank": "animatrix_tools.tools.voice_rank",
+    "voice_build": "animatrix_tools.tools.voice_build",
     "align": "animatrix_tools.tools.align",
     "selftest": "animatrix_tools.tools.selftest",
 }

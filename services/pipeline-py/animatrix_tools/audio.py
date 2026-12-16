@@ -108,6 +108,29 @@ class Aligner:
         self.model = bundle.get_model(with_star=False).to(self.device)
         self.tokenizer, self.aligner = bundle.get_tokenizer(), bundle.get_aligner()
 
+    def reading_spans(self, w, sr, words):
+        """Keep the expensive encoder bounded, then align one continuous CTC sequence.
+
+        MMS produces a frame every 320 samples. Trim one second of overlapping context
+        at each internal seam. Padding covers the encoder receptive field at the end.
+        """
+        samples = self.ta.functional.resample(self.torch.from_numpy(w), sr, self.sr)
+        stride, window, context = 320, 15 * self.sr, self.sr
+        emissions = []
+        with self.torch.inference_mode():
+            for start in range(0, samples.numel(), window):
+                left = max(0, start - context)
+                segment = samples[left:start + window + context]
+                if start + window + context >= samples.numel():
+                    segment = self.torch.nn.functional.pad(segment, (0, stride))
+                output, _ = self.model(segment.unsqueeze(0).to(self.device))
+                first = (start - left) // stride
+                emissions.append(output[0, first:first + window // stride].cpu())
+        tokens = self.tokenizer(words)
+        found = self.aligner(self.torch.cat(emissions), tokens)
+        scale = stride / self.sr
+        return [(s[0].start * scale, s[-1].end * scale) for s in found]
+
     def spans(self, w: np.ndarray, sr: int, words: list[str]) -> list[tuple[float, float]]:
         x = self.ta.functional.resample(self.torch.from_numpy(w).unsqueeze(0), sr, self.sr).to(self.device)
         with self.torch.inference_mode():
@@ -115,3 +138,12 @@ class Aligner:
         found = self.aligner(emission[0].cpu() if self.device != "cpu" else emission[0], self.tokenizer(words))
         ratio = x.size(1) / emission.size(1) / self.sr
         return [(s[0].start * ratio, s[-1].end * ratio) for s in found]
+
+
+def peaks(w):
+    """A compact peak envelope for the review player, without sending PCM in project JSON."""
+    size = max(1, len(w) // 256)
+    values = np.abs(w[:size * 256])
+    if len(values) < 256:
+        return []
+    return np.round(values.reshape(256, size).max(axis=1), 3).tolist()

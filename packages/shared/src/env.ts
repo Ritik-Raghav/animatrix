@@ -100,6 +100,8 @@ export const workerEnvSchema = baseEnvSchema.extend({
   WORKER_ID: z.string().min(1).optional(),
   /** The Python with the audio tools' dependencies: the local TTS service's environment. */
   PIPELINE_PYTHON: z.string().trim().default("python3"),
+  /** Optional local video-studio voice2.py used for Qwen narration. */
+  ANIMATRIX_VOICE2: z.string().trim().optional(),
   /** services/pipeline-py; found from the repository root when unset. */
   PIPELINE_DIR: z.string().trim().default(""),
 });

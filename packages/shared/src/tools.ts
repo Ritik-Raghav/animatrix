@@ -21,6 +21,7 @@ export const voiceRefSchema = z.object({
   tiltDb: z.number(),
 });
 
+export const alignedWordSchema = z.object({ w: z.string(), s: z.number(), e: z.number() });
 const effortSchema = z.object({
   f0Hz: z.number(),
   tailF0Hz: z.number(),
@@ -54,14 +55,20 @@ export const voiceQcInputSchema = z.object({
     .object({ msPerLetter: z.number().positive().optional(), ref: voiceRefSchema.optional() })
     .optional(),
   targetWps: z.number().positive().optional(),
+  recordings: z.array(z.string()).min(1).optional(),
   transcribe: z.boolean().optional(),
   device: z.string().optional(),
 });
 export type VoiceQcInput = z.input<typeof voiceQcInputSchema>;
 
+/** One line of a multi-line take, measured on its own as the build will cut it. */
+const lineMeasureSchema = z.object({ id: z.string(), drawl: drawlSchema, effort: effortSchema });
+
 export const takeQcSchema = z.object({
   id: z.string(),
   transcript: z.string(),
+  peaks: z.array(z.number()).optional(),
+  words: z.array(alignedWordSchema).optional(),
   wer: z.number(),
   mismatch: z.array(z.string()),
   duration: z.number(),
@@ -72,6 +79,8 @@ export const takeQcSchema = z.object({
   drawl: drawlSchema,
   effort: effortSchema,
   lineIssues: z.array(z.string()),
+  /** Absent in results recorded before the line measurements were kept. */
+  lines: z.array(lineMeasureSchema).optional(),
   health: z.object({
     peakDbfs: z.number(),
     noiseFloorDbfs: z.number(),
@@ -99,6 +108,7 @@ export const voiceRankInputSchema = z.object({
         drawl: drawlSchema.optional(),
         effort: effortSchema.optional(),
         lineIssues: z.array(z.string()).optional(),
+        lines: z.array(lineMeasureSchema).optional(),
       }),
   ),
   hardWords: z.array(z.string()).default([]),
@@ -113,8 +123,69 @@ export const voiceRankOutputSchema = z.object({
   /** When nothing passed: the least-wrong take, for the creator to judge. Never chosen automatically. */
   leastBad: z.string().nullable(),
   takes: z.array(
-    z.object({ id: z.string(), pass: z.boolean(), effortIssues: z.array(z.string()) }),
+    z.object({
+      id: z.string(),
+      pass: z.boolean(),
+      effortIssues: z.array(z.string()),
+      lineIssues: z.array(z.string()),
+    }),
   ),
+});
+
+export const voiceBuildInputSchema = z.object({
+  paragraphs: z
+    .array(
+      z.object({
+        id: z.string(),
+        /** An absolute path to the chosen take. */
+        take: z.string(),
+        lines: z
+          .array(
+            z.object({
+              id: z.string(),
+              text: z.string().min(1),
+              section: z.string(),
+              replacement: z.string().optional(),
+              reuse: z
+                .object({
+                  file: z.string(),
+                  words: z.array(alignedWordSchema),
+                  warnings: z.array(z.string()),
+                })
+                .optional(),
+            }),
+          )
+          .min(1),
+      }),
+    )
+    .min(1),
+  /** An absolute folder for the mastered paragraphs, the line clips and the narration. */
+  outDir: z.string(),
+  voice: z
+    .object({ msPerLetter: z.number().positive().optional(), ref: voiceRefSchema.optional() })
+    .optional(),
+  targetLufs: z.number().optional(),
+  preserveGaps: z.boolean().optional(),
+});
+export type VoiceBuildInput = z.input<typeof voiceBuildInputSchema>;
+
+export const voiceBuildOutputSchema = z.object({
+  peaks: z.array(z.number()),
+  lines: z.array(
+    z.object({
+      id: z.string(),
+      para: z.string(),
+      words: z.array(alignedWordSchema),
+      file: z.string(),
+      start: z.number(),
+      duration: z.number(),
+      /** Drawl or a low voice found again in the built clip. */
+      warnings: z.array(z.string()),
+    }),
+  ),
+  wav: z.string(),
+  mp3: z.string(),
+  duration: z.number(),
 });
 
 export const alignInputSchema = z.object({
@@ -123,7 +194,6 @@ export const alignInputSchema = z.object({
 });
 export type AlignInput = z.input<typeof alignInputSchema>;
 
-export const alignedWordSchema = z.object({ w: z.string(), s: z.number(), e: z.number() });
 export const alignOutputSchema = z.object({
   clips: z.array(
     z.object({
@@ -145,8 +215,54 @@ export const selftestOutputSchema = z.object({ echo: z.unknown().optional() });
 
 /** Every tool, by the name the command line takes. */
 export const TOOL_SCHEMAS = {
+  video_studio: {
+    input: z.object({
+      outDir: z.string(),
+      format: z.enum(["short", "explainer"]),
+      takeCount: z.int().min(1).max(10),
+      speaker: z.string(),
+      style: z.string(),
+      hardWords: z.array(z.string()),
+      respell: z.record(z.string(), z.string()),
+      redo: z.boolean(),
+      previousTakes: z.int().nonnegative().default(0),
+      ref: voiceRefSchema.optional(),
+      groups: z
+        .array(
+          z.object({
+            number: z.int().positive(),
+            lines: z
+              .array(z.object({ id: z.uuid(), section: z.string(), text: z.string().min(1) }))
+              .min(1),
+          }),
+        )
+        .min(1),
+    }),
+    output: z.object({
+      ref: voiceRefSchema,
+      tracks: z
+        .array(
+          z.object({
+            lineIds: z.array(z.uuid()),
+            selected: z.uuid(),
+            takes: z.array(takeQcSchema.extend({ id: z.uuid(), seed: z.int() })).min(1),
+          }),
+        )
+        .min(1),
+      master: z
+        .object({
+          lines: z.array(
+            voiceBuildOutputSchema.shape.lines.element.omit({ para: true, file: true }),
+          ),
+          peaks: z.array(z.number()),
+          duration: z.number().positive(),
+        })
+        .optional(),
+    }),
+  },
   voice_qc: { input: voiceQcInputSchema, output: voiceQcOutputSchema },
   voice_rank: { input: voiceRankInputSchema, output: voiceRankOutputSchema },
+  voice_build: { input: voiceBuildInputSchema, output: voiceBuildOutputSchema },
   align: { input: alignInputSchema, output: alignOutputSchema },
   selftest: { input: selftestInputSchema, output: selftestOutputSchema },
 } as const;

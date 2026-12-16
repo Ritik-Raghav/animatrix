@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "peaks": {
+      "type": "array",
+      "items": {
+        "type": "number"
+      }
+    },
+    "lines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "para": {
+            "type": "string"
+          },
+          "words": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "w": {
+                  "type": "string"
+                },
+                "s": {
+                  "type": "number"
+                },
+                "e": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "w",
+                "s",
+                "e"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "file": {
+            "type": "string"
+          },
+          "start": {
+            "type": "number"
+          },
+          "duration": {
+            "type": "number"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "para",
+          "words",
+          "file",
+          "start",
+          "duration",
+          "warnings"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "wav": {
+      "type": "string"
+    },
+    "mp3": {
+      "type": "string"
+    },
+    "duration": {
+      "type": "number"
+    }
+  },
+  "required": [
+    "peaks",
+    "lines",
+    "wav",
+    "mp3",
+    "duration"
+  ],
+  "additionalProperties": false
+}

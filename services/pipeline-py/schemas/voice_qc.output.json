@@ -13,6 +13,35 @@
           "transcript": {
             "type": "string"
           },
+          "peaks": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "words": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "w": {
+                  "type": "string"
+                },
+                "s": {
+                  "type": "number"
+                },
+                "e": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "w",
+                "s",
+                "e"
+              ],
+              "additionalProperties": false
+            }
+          },
           "wer": {
             "type": "number"
           },
@@ -95,6 +124,77 @@
             "type": "array",
             "items": {
               "type": "string"
+            }
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "drawl": {
+                  "type": "object",
+                  "properties": {
+                    "maxStretchMid": {
+                      "type": "number"
+                    },
+                    "maxStretchEnd": {
+                      "type": "number"
+                    },
+                    "issues": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "maxStretchMid",
+                    "maxStretchEnd",
+                    "issues"
+                  ],
+                  "additionalProperties": false
+                },
+                "effort": {
+                  "type": "object",
+                  "properties": {
+                    "f0Hz": {
+                      "type": "number"
+                    },
+                    "tailF0Hz": {
+                      "type": "number"
+                    },
+                    "levelDb": {
+                      "type": "number"
+                    },
+                    "tiltDb": {
+                      "type": "number"
+                    },
+                    "issues": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "f0Hz",
+                    "tailF0Hz",
+                    "levelDb",
+                    "tiltDb",
+                    "issues"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "id",
+                "drawl",
+                "effort"
+              ],
+              "additionalProperties": false
             }
           },
           "health": {

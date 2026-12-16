@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import gc
 
-from ..audio import Aligner, effort, health, load, prosody
+from ..audio import Aligner, effort, health, load, prosody, peaks
 from ..contract import ToolInputError, need
 from ..rules import MS_PER_LETTER, TARGET_WPS, drawl_issues, passes, score
 from ..textnorm import edit_distance, normalise, word_parts, words_with_punctuation
@@ -52,9 +52,16 @@ def run(job: dict, progress) -> dict:
     if job.get("transcribe", True):
         import torch
 
-        asr = _transcriber(device)
+        if device == "auto":
+            device = "cuda:0" if torch.cuda.is_available() else "cpu"
         import librosa
 
+        if job.get("recordings"):
+            from ..recordings import prepare
+            prepare(job["recordings"], takes, device, progress)
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+        asr = _transcriber(device)
         for i, t in enumerate(takes):
             w, sr = load(t["path"])
             # Whisper works at 16 kHz. Resample here: handed 48 kHz audio, the pipeline mishears
@@ -83,8 +90,10 @@ def run(job: dict, progress) -> dict:
         wps = len(t["text"].split()) / duration
         pitch, pause = prosody(w, sr)
         words, punct = words_with_punctuation(t["text"])
-        drawl = drawl_issues(words, punct, aligner.spans(w, sr, words), per_letter)
+        spans = aligner.spans(w, sr, words)
+        drawl = drawl_issues(words, punct, spans, per_letter)
         line_issues: list[str] = []
+        measured: list[dict] = []
         lines = t.get("lines") or []
         if len(lines) > 1:
             for line, clip in zip(lines, _line_clips(aligner, w, sr, [x["text"] for x in lines])):
@@ -92,9 +101,13 @@ def run(job: dict, progress) -> dict:
                 d = drawl_issues(lw, lp, aligner.spans(clip, sr, lw), per_letter)
                 e = effort(clip, sr, ref)
                 line_issues += [f"{line['id']}: {x}" for x in d["issues"] + e["issues"]]
+                # Kept so the hush rules can re-apply against another register (voice_rank).
+                measured.append({"id": line["id"], "drawl": d, "effort": e})
         result = {
             "id": t["id"],
             "transcript": transcript,
+            "peaks": peaks(w),
+            "words": [{"w": word, "s": float(a), "e": float(b)} for word, (a, b) in zip(words, spans)],
             "wer": round(wer, 3),
             "mismatch": bad[:10],
             "duration": round(duration, 2),
@@ -105,6 +118,7 @@ def run(job: dict, progress) -> dict:
             "drawl": drawl,
             "effort": effort(w, sr, ref),
             "lineIssues": line_issues,
+            "lines": measured,
             "health": health(w, sr),
         }
         result["pass"] = passes(result, hard) and not result["health"]["issues"]

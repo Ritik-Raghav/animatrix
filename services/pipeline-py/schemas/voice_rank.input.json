@@ -85,6 +85,74 @@
             "items": {
               "type": "string"
             }
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "drawl": {
+                  "type": "object",
+                  "properties": {
+                    "maxStretchMid": {
+                      "type": "number"
+                    },
+                    "maxStretchEnd": {
+                      "type": "number"
+                    },
+                    "issues": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "maxStretchMid",
+                    "maxStretchEnd",
+                    "issues"
+                  ]
+                },
+                "effort": {
+                  "type": "object",
+                  "properties": {
+                    "f0Hz": {
+                      "type": "number"
+                    },
+                    "tailF0Hz": {
+                      "type": "number"
+                    },
+                    "levelDb": {
+                      "type": "number"
+                    },
+                    "tiltDb": {
+                      "type": "number"
+                    },
+                    "issues": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "f0Hz",
+                    "tailF0Hz",
+                    "levelDb",
+                    "tiltDb",
+                    "issues"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "drawl",
+                "effort"
+              ]
+            }
           }
         },
         "required": [

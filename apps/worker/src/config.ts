@@ -17,6 +17,7 @@ export function loadConfig(): WorkerEnv {
 export function pipelineConfig(env: WorkerEnv) {
   return {
     python: env.PIPELINE_PYTHON,
+    ...(env.ANIMATRIX_VOICE2 ? { voice2: true } : {}),
     dir:
       env.PIPELINE_DIR ||
       join(findRepoRoot(import.meta.dirname) ?? process.cwd(), "services/pipeline-py"),

@@ -36,6 +36,21 @@ class Schemas(unittest.TestCase):
             ["low register -5.7 st", "sinks low at the end -7.5 st"],
         )
 
+    def test_voice_rank_judges_each_line_again_against_the_voice(self):
+        line = {
+            "id": "s02",
+            "drawl": {"maxStretchMid": 1.2, "maxStretchEnd": 1.1, "issues": []},
+            "effort": {"f0Hz": 120, "tailF0Hz": 118, "levelDb": -20, "tiltDb": -9, "issues": ["low register -2.5 st"]},
+        }
+        job = {"takes": [take("a", lineIssues=["s02: low register -2.5 st"], lines=[line])], "hardWords": []}
+        self.assertEqual(errors(job, load("voice_rank.input")), [])
+        # Against Aiden's 139 Hz the line sits low; against this voice's own 122 Hz it doesn't.
+        _, _, low, _ = run("voice_rank", job)
+        self.assertEqual(low["takes"][0]["lineIssues"], ["s02: low register -2.5 st"])
+        job["voiceRef"] = {"f0Hz": 122, "levelDb": -20, "tiltDb": -9}
+        _, _, own, _ = run("voice_rank", job)
+        self.assertEqual((own["takes"][0]["lineIssues"], own["chosen"]), ([], "a"))
+
     def test_recorded_voice_qc_and_align_outputs_match(self):
         for tool in ("voice_qc", "align"):
             result = json.loads((FIXTURES / f"{tool}.output.json").read_text())

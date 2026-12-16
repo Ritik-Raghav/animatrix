@@ -36,12 +36,19 @@
             "items": {
               "type": "string"
             }
+          },
+          "lineIssues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
           "id",
           "pass",
-          "effortIssues"
+          "effortIssues",
+          "lineIssues"
         ],
         "additionalProperties": false
       }

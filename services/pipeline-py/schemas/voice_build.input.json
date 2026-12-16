@@ -1,0 +1,136 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "paragraphs": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "take": {
+            "type": "string"
+          },
+          "lines": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "section": {
+                  "type": "string"
+                },
+                "replacement": {
+                  "type": "string"
+                },
+                "reuse": {
+                  "type": "object",
+                  "properties": {
+                    "file": {
+                      "type": "string"
+                    },
+                    "words": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "w": {
+                            "type": "string"
+                          },
+                          "s": {
+                            "type": "number"
+                          },
+                          "e": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "w",
+                          "s",
+                          "e"
+                        ]
+                      }
+                    },
+                    "warnings": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "file",
+                    "words",
+                    "warnings"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "text",
+                "section"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "take",
+          "lines"
+        ]
+      }
+    },
+    "outDir": {
+      "type": "string"
+    },
+    "voice": {
+      "type": "object",
+      "properties": {
+        "msPerLetter": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "ref": {
+          "type": "object",
+          "properties": {
+            "f0Hz": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "levelDb": {
+              "type": "number"
+            },
+            "tiltDb": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "f0Hz",
+            "levelDb",
+            "tiltDb"
+          ]
+        }
+      }
+    },
+    "targetLufs": {
+      "type": "number"
+    },
+    "preserveGaps": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "paragraphs",
+    "outDir"
+  ]
+}
