@@ -439,7 +439,9 @@ The review table shows claims, values, quotations, links or PDF pages, confidenc
 
 **Built in M3d.** Approve the beat sheet, choose **Go to Script**, add optional writing notes and select **Write script**. The first line keeps the chosen opening. Click a line to edit its narration, visual, job, section, research links and story loops. Each line holds up to 400 characters. Select part of a line or use the whole line for **Listen** with a saved voice or for an AI rewrite. Accept or reject the proposed text, then **Save script** before leaving the step.
 
-**Review checks** jumps to the affected lines. Choose British or American spelling and manage custom terms in **Workspace dictionary and spelling**. Link factual lines to checked, undisputed research. The editor checks references, so review whether the source supports the actual wording yourself. Mark transitions only when they contain no claim. Fix errors, save the version and enter a reason for each remaining warning. **Approve and lock** protects the script from edits until you select **Remove script lock**.
+**Review checks** jumps to the affected lines. Choose British or American spelling and manage custom terms in **Workspace dictionary and spelling**. Line links to research are optional references.
+
+**Same flow as video-studio (16 December).** The checks are a direct port of video-studio's `tools/script_lint.py` (PLAYBOOK section 12): the same rules, thresholds, severities and messages, with its self-test as the unit test, and the same findings on the real scripts of videos 1 and 4. Errors break a rule and warnings need judgement. As in that flow, the writer gets the checker to 0 errors before showing the script (up to two revision rounds against the linter) and explains any warning it keeps (**Writer's note**). Then the creator approves or edits; **Approve and lock** is never blocked, and the findings are recorded with the approval. **Remove script lock** reopens it. Lines carry job tags (`surprise question answer stakes smile promise payoff`) and act sections, and the script has a **Promise**, as in the Playbook's script format. This replaces the first build's gate (errors blocking approval, a typed reason per warning, a required research link on every line), which the video-studio flow never had.
 
 **Variations**
 
@@ -456,20 +458,22 @@ The review table shows claims, values, quotations, links or PDF pages, confidenc
 
 **Tests**
 
-| ID      | Level | Test                                                                                   |
-| ------- | ----- | -------------------------------------------------------------------------------------- |
-| F12-T01 | U     | Each lint rule has a passing and a failing fixture (one test per rule)                 |
-| F12-T02 | U     | Lint is deterministic and runs in under 200 ms on a 2,500-word script                  |
-| F12-T03 | U     | British mode flags "color" and "center"; American mode flags "colour" and "centre"     |
-| F12-T04 | U     | Numbers: "384,400 km" flagged; "three hundred eighty-four thousand kilometres" passes  |
-| F12-T05 | I     | Approving a script with lint errors is blocked; warnings need a short reason each      |
-| F12-T06 | E     | Typing updates lint results without lag; clicking a finding scrolls to the line        |
-| F12-T07 | E     | AI "tighten" produces a diff; reject leaves the text unchanged                         |
-| F12-T08 | U     | Line IDs stay stable when lines are inserted above (no re-numbering of approved lines) |
+| ID      | Level | Test                                                                                                  |
+| ------- | ----- | ----------------------------------------------------------------------------------------------------- |
+| F12-T01 | U     | script_lint's self-test: every check fires on its bad sample and none on its good one                 |
+| F12-T02 | U     | Lint is deterministic and runs in under 200 ms on a 2,500-word script                                 |
+| F12-T03 | U     | British mode flags "color" and "center"; American mode flags "colour" and "centre"                    |
+| F12-T04 | U     | Numbers as script_lint counts them: runs, years opening a sentence, big numbers without a comparison  |
+| F12-T05 | E     | Approving and locking works with errors and warnings showing; the creator decides (video-studio flow) |
+| F12-T06 | E     | Typing updates lint results without lag; clicking a finding scrolls to the line                       |
+| F12-T07 | E     | AI "tighten" produces a diff; reject leaves the text unchanged                                        |
+| F12-T08 | U     | Line IDs stay stable when lines are inserted above (no re-numbering of approved lines)                |
 
 ---
 
 ## F13: Voiceover and voice QC (step 3) (P0)
+
+**M4a (foundations) built:** the voice QC rules and tools behind this step, ported from video-studio with their tuned thresholds, run under the Python tools contract (ARCHITECTURE.md section 8.2). F13-T01 to T03 and the ranking part of T04 are unit tested in `services/pipeline-py/tests`. The step's screens, takes and storage use arrive in M4b (AI voice) and M4c (own voice).
 
 **Purpose:** clean, natural narration that matches the script word for word.
 

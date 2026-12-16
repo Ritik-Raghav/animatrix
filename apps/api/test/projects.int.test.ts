@@ -122,7 +122,7 @@ describe("projects, steps and the topic queue against real Postgres (M3a)", () =
     );
   }
 
-  it("F12-T05: saved errors block approval, warnings need reasons and the lock stops edits", async () => {
+  it("F12-T05: approval is the creator's call with findings showing, and the lock stops edits", async () => {
     const server = app();
     const p = await create(server, { topic: "Solar heat", format: "short" });
     await db.step.updateMany({
@@ -181,35 +181,33 @@ describe("projects, steps and the topic queue against real Postgres (M3a)", () =
       .post(path + "/versions")
       .send({ version: 0, content })
       .expect(201);
-    await request(server)
-      .post(path + "/approve")
-      .send({ version: 1 })
-      .expect(422);
-    body.text = "The sun is hot and bright ".repeat(13).trim() + ".";
-    await request(server)
-      .post(path + "/versions")
-      .send({ version: 1, content })
-      .expect(201);
-    await request(server)
-      .post(path + "/approve")
-      .send({ version: 2 })
-      .expect(422);
+    // As in the video-studio flow, the checks never block approval: this two-line script
+    // breaks the length rule and more, and still locks, with its findings recorded.
     const locked = await request(server)
       .post(path + "/approve")
-      .send({ version: 2, reasons: { [body.id + "-sentence"]: "One continuous thought" } })
+      .send({ version: 1 })
       .expect(200);
+    const review = (
+      step(projectViewSchema.parse(locked.body), "script").current?.content as {
+        review: { findings: { code: string; severity: string }[] };
+      }
+    ).review;
+    expect(review.findings).toContainEqual(
+      expect.objectContaining({ code: "TOO-SHORT", severity: "error" }),
+    );
     expect(step(projectViewSchema.parse(locked.body), "script").state).toBe("locked");
+    const at = step(projectViewSchema.parse(locked.body), "script").version;
     await request(server)
       .post(path + "/versions")
-      .send({ version: 3, content })
+      .send({ version: at, content })
       .expect(409);
     await request(server)
       .post(path + "/unlock")
-      .send({ version: 3 })
+      .send({ version: at })
       .expect(200);
     await request(server)
       .post(path + "/versions")
-      .send({ version: 4, content })
+      .send({ version: at + 1, content })
       .expect(201);
   });
   it("F06-T03: creates a project with every step, the first one ready", async () => {

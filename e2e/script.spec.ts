@@ -3,7 +3,7 @@ import { opening, setup, scriptProject } from "./qa-stubs/script";
 import { PROJECT_ID } from "./qa-stubs/project";
 
 const path = "/projects/" + PROJECT_ID + "?step=script";
-test("F12-T06: findings jump to the line and update while typing", async ({ page }) => {
+test("F12-T06: script_lint findings jump to the line and update while typing", async ({ page }) => {
   const project = scriptProject();
   await setup(page, project);
   await page.route("**/steps/script/versions", (r) => {
@@ -18,11 +18,15 @@ test("F12-T06: findings jump to the line and update while typing", async ({ page
   });
   await page.goto(path);
   await page.getByRole("button", { name: "Review checks" }).click();
-  const issue = page.getByRole("button", { name: /Write numbers as spoken/ });
+  // script_lint's BARE-NUMBER: a big number needs a human-scale comparison.
+  const issue = page.getByRole("button", { name: /'15 million' with no comparison/ });
   await issue.click();
   const line = page.getByRole("textbox", { name: "Narration line 4" });
   await expect(line).toBeFocused();
-  const fixed = (await line.inputValue()).replace("15", "fifteen");
+  const fixed = (await line.inputValue()).replace(
+    "Celsius.",
+    "Celsius, hotter than anything on Earth.",
+  );
   await line.fill(fixed);
   await expect(issue).toHaveCount(0);
   await page.getByRole("button", { name: "Save script" }).click();
@@ -59,4 +63,26 @@ test("F12-T07: reject a proposed rewrite and preserve the original", async ({ pa
   await page.getByRole("button", { name: "Reject" }).click();
   await expect(page.getByRole("textbox", { name: "Narration line 1" })).toHaveValue(opening);
   await expect(page.getByRole("button", { name: "Save script" })).toHaveCount(0);
+});
+
+test("F12: approve and lock while the checks still show errors and warnings", async ({ page }) => {
+  const project = scriptProject();
+  // As an explainer, the short sample breaks the 10–14 minute rule.
+  project.brief.format = "explainer";
+  let body: unknown = null;
+  await setup(page, project);
+  await page.route("**/steps/script/approve", (r) => {
+    body = r.request().postDataJSON();
+    Object.assign(project.steps[4]!, { state: "locked", version: project.steps[4]!.version + 1 });
+    return r.fulfill({ json: project });
+  });
+  await page.goto(path);
+  const summary = page.getByRole("button", { name: /\d+ errors?, \d+ warnings?/ });
+  await expect(summary).toHaveText(/^[1-9]\d* errors?/);
+  await summary.click();
+  await expect(page.getByText(/Neither stops you approving/)).toBeVisible();
+  // The creator decides, as in the video-studio flow: no reasons, no block.
+  await page.getByRole("button", { name: "Approve and lock" }).click();
+  await expect(page.getByRole("button", { name: "Remove script lock" })).toBeVisible();
+  expect(body).toEqual({ version: 2 });
 });

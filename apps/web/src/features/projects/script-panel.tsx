@@ -1,11 +1,10 @@
 import {
   insertScriptLine,
-  lintScript,
+  fmt,
+  lintScriptReport,
   researchContentSchema,
   scriptContentSchema,
-  scriptRange,
   spokenSeconds,
-  wordCount,
   type ScriptLine,
   type ScriptContent,
   type ScriptSettings,
@@ -38,7 +37,6 @@ function Editor({
   const [draft, setDraft] = useState(initial);
   const [original] = useState(initial);
   const [active, setActive] = useState("");
-  const [reasons, setReasons] = useState<Record<string, string>>({});
   const [show, setShow] = useState(false);
   const [word, setWord] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
@@ -49,20 +47,16 @@ function Editor({
     lines.map((l) => l.text),
     settings,
   );
-  const issues = lintScript(draft, {
+  // script_lint.py, ported: errors break a rule, warnings need judgement. Neither blocks approval.
+  const { findings: issues, stats } = lintScriptReport(draft, {
     settings,
     format: project.brief.format,
-    facts,
-    researchVersion: versionId,
     misspelled: query.data?.words ?? [],
+    properNouns: query.data?.properNouns ?? [],
   });
   const errors = issues.filter((f) => f.severity === "error").length;
-  const words = lines.reduce((n, l) => n + wordCount(l.text), 0);
-  const seconds = Math.round((words * 60) / settings.wordsPerMinute);
-  const [min, max] = scriptRange(project.brief.format, settings);
-  const reasonRequired = issues.some(
-    (f) => f.severity === "warning" && (reasons[f.id]?.trim().length ?? 0) < 3,
-  );
+  const words = stats.words;
+  const [min, max] = stats.range;
   const current = lines.find((l) => l.id === active);
   const index = lines.findIndex((l) => l.id === active);
   function focus(id: string) {
@@ -74,7 +68,6 @@ function Editor({
   }
   function change(updated: ScriptLine[]) {
     setDraft({ ...draft, lines: updated });
-    setReasons({});
   }
   function update(patch: Partial<ScriptLine>) {
     change(lines.map((l) => (l.id === active ? { ...l, ...patch } : l)));
@@ -87,16 +80,14 @@ function Editor({
       { onSuccess: () => setWord("") },
     );
   }
-  const blocked = waiting || query.isError || !!errors || reasonRequired || language.isPending;
+  const busy = language.isPending;
   return (
     <div className="grid min-w-0 gap-4 text-14">
       <div className="flex flex-wrap items-center justify-between gap-3 border-y border-rule py-3">
         <p className="tabular-nums">
-          <strong className="text-16">
-            {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
-          </strong>{" "}
+          <strong className="text-16">About {fmt(stats.final).replace(/\.\d$/, "")}</strong>{" "}
           <span className="ml-2 text-text-2">
-            {words} words at {settings.wordsPerMinute} wpm
+            in total, from {words} words at {settings.wordsPerMinute} wpm
           </span>
         </p>
         <Button
@@ -142,7 +133,6 @@ function Editor({
               onClick={() => {
                 setDraft(original);
                 setActive("");
-                setReasons({});
               }}
             >
               Discard edits
@@ -152,16 +142,9 @@ function Editor({
           <Button
             variant="primary"
             loading={action.isPending}
-            disabled={blocked}
+            disabled={busy}
             onClick={() =>
-              action.mutate({
-                kind: "script",
-                action: "approve",
-                body: {
-                  version: step.version,
-                  reasons: Object.fromEntries(issues.map((f) => [f.id, reasons[f.id] ?? ""])),
-                },
-              })
+              action.mutate({ kind: "script", action: "approve", body: { version: step.version } })
             }
           >
             Approve and lock
@@ -195,10 +178,11 @@ function Editor({
               Close checks
             </Button>
           </div>
-          <p className="text-13 text-text-2">
-            Target {Math.ceil((min * settings.wordsPerMinute) / 60)}–
-            {Math.floor((max * settings.wordsPerMinute) / 60)} words. Fix errors and explain any
-            warnings you keep.
+          <p className="max-w-[72ch] text-13 text-text-2">
+            The rules of your script linter. Errors break a rule; warnings need judgement. The
+            finished video should run {fmt(min).replace(/\.\d$/, "")} to{" "}
+            {fmt(max).replace(/\.\d$/, "")}, including holds and the end screen. Neither stops you
+            approving.
           </p>
           {!issues.length && !waiting && !query.isError && <p>All checks passed.</p>}
           {issues.map((f) => (
@@ -210,10 +194,19 @@ function Editor({
                   onClick={() => focus(f.lineId)}
                 >
                   <span className={f.severity === "error" ? "text-red" : "text-blue"}>
-                    Line {lines.findIndex((l) => l.id === f.lineId) + 1}
+                    {f.severity === "error" ? "Error" : "Warning"} at {fmt(f.time)}
+                    {f.lineId && `, line ${lines.findIndex((l) => l.id === f.lineId) + 1}`}
                   </span>{" "}
                   {f.message}
                 </button>
+                {(() => {
+                  const note = draft.notes?.find(
+                    (n) => n.code === f.code && (n.lineId === f.lineId || !n.lineId),
+                  );
+                  return note ? (
+                    <p className="basis-full text-13 text-text-2">Writer's note: {note.note}</p>
+                  ) : null;
+                })()}
                 {f.word && !locked && (
                   <Button
                     size="sm"
@@ -225,16 +218,6 @@ function Editor({
                   </Button>
                 )}
               </div>
-              {!locked && !dirty && f.severity === "warning" && (
-                <input
-                  className={field}
-                  aria-label={"Reason for " + f.message}
-                  placeholder="Why keep this wording?"
-                  maxLength={200}
-                  value={reasons[f.id] ?? ""}
-                  onChange={(e) => setReasons({ ...reasons, [f.id]: e.target.value })}
-                />
-              )}
             </div>
           ))}
         </div>

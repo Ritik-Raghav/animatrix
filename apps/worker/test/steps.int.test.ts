@@ -49,54 +49,61 @@ const writer = (provider: LlmProviderId, _options: AdapterOptions = {}): LlmAdap
       const count = Number(/Write (\d+) distinct pitches/.exec(lastPrompt)?.[1] ?? 1);
       await new Promise((r) => setTimeout(r, delayMs));
       return {
-        data: req.system?.startsWith("Write narration")
-          ? {
-              lines: [
-                {
-                  beat: 2,
-                  text: "Stars shine.",
-                  facts: [1],
-                  transition: false,
-                  opens: "",
-                  closes: "",
-                },
-              ],
-            }
-          : req.system?.startsWith("Cut unnecessary")
-            ? { text: "Light." }
-            : req.system?.includes("five cold opens")
-              ? { hooks: hookStyles.map((style) => ({ style, opening: style, visual: "Look" })) }
-              : req.system?.includes("beat one")
-                ? {
-                    beats: [
-                      {
-                        question: "Why?",
-                        visual: "Star",
-                        change: "Zoom",
-                        takeaway: "Hot",
-                        job: "Reveal",
-                        seconds: 40,
-                        surprise: false,
-                      },
-                    ],
-                  }
-                : lastPrompt.includes("<material>")
+        data:
+          req.system?.startsWith("Write narration") || req.system?.startsWith("Revise this script")
+            ? {
+                promise: "Why stars shine",
+                lines: [
+                  {
+                    beat: 2,
+                    act: "Act one",
+                    text: "Stars shine.",
+                    jobs: ["answer"],
+                    facts: [1],
+                    transition: false,
+                    opens: "",
+                    closes: "",
+                  },
+                ],
+                ...(req.system.startsWith("Revise")
+                  ? { notes: [{ line: 0, code: "TOO-SHORT", note: "A test script." }] }
+                  : {}),
+              }
+            : req.system?.startsWith("Cut unnecessary")
+              ? { text: "Light." }
+              : req.system?.includes("five cold opens")
+                ? { hooks: hookStyles.map((style) => ({ style, opening: style, visual: "Look" })) }
+                : req.system?.includes("beat one")
                   ? {
-                      facts: [
+                      beats: [
                         {
-                          source: 1,
-                          claim: "Heat",
-                          quote: "The core is extremely hot",
-                          value: "",
-                          confidence: "high",
+                          question: "Why?",
+                          visual: "Star",
+                          change: "Zoom",
+                          takeaway: "Hot",
+                          job: "Reveal",
+                          seconds: 40,
+                          surprise: false,
                         },
                       ],
-                      acts: [
-                        { title: "Start", summary: "Light", seconds: 300 },
-                        { title: "End", summary: "Heat", seconds: 340 },
-                      ],
                     }
-                  : { pitches: Array.from({ length: count }, (_, i) => pitch(i + 1)) },
+                  : lastPrompt.includes("<material>")
+                    ? {
+                        facts: [
+                          {
+                            source: 1,
+                            claim: "Heat",
+                            quote: "The core is extremely hot",
+                            value: "",
+                            confidence: "high",
+                          },
+                        ],
+                        acts: [
+                          { title: "Start", summary: "Light", seconds: 300 },
+                          { title: "End", summary: "Heat", seconds: 340 },
+                        ],
+                      }
+                    : { pitches: Array.from({ length: count }, (_, i) => pitch(i + 1)) },
         usage: { inputTokens: 300, outputTokens: 900 },
         model: "granite4.2:3b",
         repaired: false,
@@ -311,8 +318,15 @@ describe("pipeline steps on the llm queue (M3a, F08)", () => {
             });
             await db.step.update({ where: { id: current.id }, data: { state: "approved" } });
           } else {
+            // Job tags, acts and the promise, as the Playbook's script format has them; the
+            // checker's findings went back to the writer, whose reasons are kept as notes.
             expect(v.content).toMatchObject({
-              lines: [{ text: "demonstration" }, { text: "Stars shine.", facts: [1] }],
+              promise: "Why stars shine",
+              lines: [
+                { text: "demonstration", section: "Cold open", job: "surprise", surprise: true },
+                { text: "Stars shine.", facts: [1], section: "Act one", job: "answer" },
+              ],
+              notes: [{ code: "TOO-SHORT", lineId: "" }],
             });
             const jobId = randomUUID();
             await db.job.create({ data: { id: jobId, kind: "script_rewrite", queue: "llm" } });

@@ -10,30 +10,30 @@ export function scriptProject() {
   Object.assign(project.steps[2]!.current!, { choice: 1 });
   Object.assign(project.steps[3]!, { state: "approved" });
   const lines = [
-    [opening, "Pose the question", "Zoom into the solar disc."],
+    [opening, "surprise, question", "Zoom into the solar disc."],
     [
       "Picture the bright surface of the Sun in a photograph, then imagine peeling that outer layer away.",
-      "Set the scene",
+      "answer",
       "Lift the outer shell.",
     ],
     [
       "Beneath that layer, the temperature climbs with every step towards the centre.",
-      "Build tension",
+      "stakes",
       "Track the rising temperature.",
     ],
     [
       "At the core, the temperature reaches about 15 million degrees Celsius.",
-      "Reveal the scale",
+      "surprise",
       "Show the core in cross section.",
     ],
     [
       "That tiny region at the centre is the hottest part of the entire Sun.",
-      "Locate the answer",
+      "answer",
       "Highlight the central region.",
     ],
     [
       "So the brightest part you can see hides something far hotter, buried deep inside.",
-      "Pay off the opening",
+      "payoff",
       "Pull back to the visible surface.",
     ],
   ].map(([text, job, visual], i) => ({
@@ -58,7 +58,11 @@ export function scriptProject() {
       id: "0190dddd-0000-7000-8000-000000000305",
       note: null,
       n: 1,
-      content: { researchVersion: project.steps[1]!.current!.id, lines },
+      content: {
+        researchVersion: project.steps[1]!.current!.id,
+        promise: "The hottest place in the Sun",
+        lines,
+      },
     },
   });
   return project;
@@ -69,7 +73,7 @@ export async function setup(page: Page, project: ReturnType<typeof scriptProject
     r.fulfill({ json: { wordsPerMinute: 150, spellingVariant: "british", dictionary: [] } }),
   );
   await page.route("**/api/v1/workspaces/current/script/spelling", (r) =>
-    r.fulfill({ json: { words: [] } }),
+    r.fulfill({ json: { words: [], properNouns: [] } }),
   );
 }
 export default async function stub(page: Page) {

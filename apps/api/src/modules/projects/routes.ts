@@ -38,7 +38,7 @@ import {
   type StudioEvent,
   type TopicItem,
 } from "@animatrix/shared";
-import { checkApproval, saveLanguage, settingsOf, spelling } from "./script";
+import { checkApproval, properNouns, saveLanguage, settingsOf, spelling } from "./script";
 import { extractPdf } from "./pdf";
 import { raw, Router, type Request } from "express";
 import { z } from "zod";
@@ -363,7 +363,11 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
   });
   router.post(scriptTools + "/spelling", async (req, res) => {
     const { texts } = spellInputSchema.parse(req.body);
-    res.json({ words: await spelling(texts, await settingsOf(db, workspaceOf(req))) });
+    const settings = await settingsOf(db, workspaceOf(req));
+    res.json({
+      words: await spelling(texts, settings),
+      properNouns: await properNouns(texts, settings),
+    });
   });
   router.post("/workspaces/:workspaceId/projects/:projectId/script/rewrite", async (req, res) => {
     const workspaceId = workspaceOf(req);

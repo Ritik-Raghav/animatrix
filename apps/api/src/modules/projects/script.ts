@@ -6,7 +6,6 @@ import {
   scriptSettingsSchema,
   scriptContentSchema,
   lintScript,
-  researchContentSchema,
   projectBriefSchema,
   type ScriptSettings,
 } from "@animatrix/shared";
@@ -21,11 +20,14 @@ async function dictionary(variant: ScriptSettings["spellingVariant"]) {
     : import("dictionary-en"));
   return nspell(Buffer.from(data.aff), Buffer.from(data.dic));
 }
-export async function spelling(texts: string[], settings: ScriptSettings) {
-  const variant = settings.spellingVariant;
+async function engineFor(variant: ScriptSettings["spellingVariant"]) {
   const pending = engines.get(variant) ?? dictionary(variant);
   engines.set(variant, pending);
-  const engine = await pending;
+  return pending;
+}
+/** spellcheck.py's findings: words the workspace's English dictionary doesn't know. */
+export async function spelling(texts: string[], settings: ScriptSettings) {
+  const engine = await engineFor(settings.spellingVariant);
   const allowed = new Set(settings.dictionary.map((w) => w.toLowerCase()));
   const unknown = new Set<string>();
   for (const word of new Set(texts.flatMap(scriptWords))) {
@@ -33,6 +35,15 @@ export async function spelling(texts: string[], settings: ScriptSettings) {
       unknown.add(word.toLowerCase());
   }
   return [...unknown];
+}
+/** Capitalised words the dictionary knows only with a capital: names (script_lint's hunspell check). */
+export async function properNouns(texts: string[], settings: ScriptSettings) {
+  const engine = await engineFor(settings.spellingVariant);
+  const names = new Set<string>();
+  for (const word of new Set(texts.flatMap(scriptWords)))
+    if (/^[A-Z][a-z]/.test(word) && engine.correct(word) && !engine.correct(word.toLowerCase()))
+      names.add(word.toLowerCase());
+  return [...names];
 }
 export async function settingsOf(db: Database, workspaceId: string) {
   const row = await db.workspace.findUniqueOrThrow({
@@ -60,31 +71,39 @@ export async function saveLanguage(db: Database, workspaceId: string, body: unkn
   });
   return scriptSettings(updated.profile);
 }
+/**
+ * Approval is the creator's call (PLAYBOOK step 2c: "Approve or edit the script. It's locked
+ * after this."). The checks run and are recorded with any notes, but never block it.
+ */
 export async function checkApproval(
   db: Database,
   workspaceId: string,
   row: ProjectRow,
   content: unknown,
-  reasons: Record<string, string>,
+  notes: Record<string, string>,
 ) {
-  const research = row.steps.find((s) => s.kind === "research")?.artefacts[0]?.currentVersion;
-  if (!research || row.steps.find((s) => s.kind === "beats")?.state !== "approved")
+  if (row.steps.find((s) => s.kind === "beats")?.state !== "approved")
     throw HttpError.conflict("Approve the current beat sheet first.");
   const script = scriptContentSchema.parse(content);
   const settings = await settingsOf(db, workspaceId);
-  const issues = lintScript(script, {
+  const texts = script.lines.map((l) => l.text);
+  const findings = lintScript(script, {
     settings,
     format: projectBriefSchema.parse(row.brief).format,
-    researchVersion: research.id,
-    facts: researchContentSchema.parse(research.content).facts,
-    misspelled: await spelling(
-      script.lines.map((l) => l.text),
-      settings,
-    ),
+    misspelled: await spelling(texts, settings),
+    properNouns: await properNouns(texts, settings),
   });
-  const error = issues.find((f) => f.severity === "error");
-  if (error) throw HttpError.validation([], error.message);
-  if (issues.some((f) => !Object.hasOwn(reasons, f.id)))
-    throw HttpError.validation([], "Resolve every warning or give a reason for keeping it.");
-  return { ...script, review: Object.fromEntries(issues.map((f) => [f.id, reasons[f.id]!])) };
+  return {
+    ...script,
+    review: {
+      checkedAt: new Date().toISOString(),
+      findings: findings.map((f) => ({
+        code: f.code,
+        severity: f.severity,
+        lineId: f.lineId,
+        message: f.message,
+        ...(notes[f.id]?.trim() ? { note: notes[f.id]!.trim() } : {}),
+      })),
+    },
+  };
 }
