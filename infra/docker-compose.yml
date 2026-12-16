@@ -61,12 +61,14 @@ services:
       LMSTUDIO_URL: ${DOCKER_LMSTUDIO_URL:-http://host.docker.internal:1234}
       # The Qwen3-TTS service (tts-studio) runs on the host; start it with TTS_HOST=0.0.0.0.
       TTS_URL: ${DOCKER_TTS_URL:-http://host.docker.internal:8765}
+      ANIMATRIX_DATA_DIR: /data
     extra_hosts: &host-gateway
       - "host.docker.internal:host-gateway"
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
     restart: unless-stopped
+    volumes: [appdata:/data]
 
   worker:
     build: { <<: *build, target: worker }
@@ -76,6 +78,7 @@ services:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
     restart: unless-stopped
+    volumes: [appdata:/data]
     stop_grace_period: 35s
 
   web:
@@ -88,3 +91,4 @@ services:
 volumes:
   pgdata:
   redisdata:
+  appdata:

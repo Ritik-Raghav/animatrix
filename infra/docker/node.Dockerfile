@@ -45,6 +45,8 @@ ENV NODE_ENV=production
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg poppler-utils \
  && rm -rf /var/lib/apt/lists/*
+# Shared file storage (ANIMATRIX_DATA_DIR): a named volume takes this owner on first use.
+RUN mkdir -p /data && chown node:node /data
 WORKDIR /app
 USER node
 

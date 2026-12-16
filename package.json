@@ -27,9 +27,10 @@
     "infra:up": "docker compose -f infra/docker-compose.yml up -d postgres redis",
     "infra:down": "docker compose -f infra/docker-compose.yml down",
     "stack:up": "docker compose --env-file .env -f infra/docker-compose.yml up -d --build",
-    "check": "bun run format:check && bun run lint && bun run lint:design && bun run typecheck && bun run test",
+    "check": "bun run format:check && bun run lint && bun run lint:design && bun run typecheck && bun run test && bun run test:py",
     "qa:visual": "node e2e/visual-qa.ts",
-    "lint:design": "node packages/config/design-lint.ts --self-test"
+    "lint:design": "node packages/config/design-lint.ts --self-test",
+    "test:py": "cd services/pipeline-py && ${PIPELINE_PYTHON:-python3} -m unittest discover -s tests -t ."
   },
   "devDependencies": {
     "@animatrix/config": "workspace:*",

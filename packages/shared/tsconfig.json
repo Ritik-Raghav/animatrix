@@ -1,4 +1,4 @@
 {
   "extends": "@animatrix/config/tsconfig/node.json",
-  "include": ["src"]
+  "include": ["src", "scripts"]
 }

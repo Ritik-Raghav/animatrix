@@ -1,0 +1,10 @@
+[project]
+name = "animatrix-tools"
+version = "0.0.0"
+description = "Animatrix's audio tools (voice QC, take ranking, forced alignment) behind one JSON command-line contract."
+requires-python = ">=3.10"
+# The heavy models run in the same environment as the local TTS service (torch with CUDA).
+dependencies = ["numpy", "soundfile", "librosa", "torch", "torchaudio", "transformers"]
+
+[tool.setuptools]
+packages = ["animatrix_tools", "animatrix_tools.tools"]

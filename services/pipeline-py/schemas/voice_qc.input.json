@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "takes": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "id",
+                "text"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "text"
+        ]
+      }
+    },
+    "hardWords": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "voice": {
+      "type": "object",
+      "properties": {
+        "msPerLetter": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "ref": {
+          "type": "object",
+          "properties": {
+            "f0Hz": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "levelDb": {
+              "type": "number"
+            },
+            "tiltDb": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "f0Hz",
+            "levelDb",
+            "tiltDb"
+          ]
+        }
+      }
+    },
+    "targetWps": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "transcribe": {
+      "type": "boolean"
+    },
+    "device": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "takes"
+  ]
+}

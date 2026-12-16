@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "clips": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "duration": {
+            "type": "number"
+          },
+          "words": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "w": {
+                  "type": "string"
+                },
+                "s": {
+                  "type": "number"
+                },
+                "e": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "w",
+                "s",
+                "e"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "duration",
+          "words",
+          "problems"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "clips"
+  ],
+  "additionalProperties": false
+}

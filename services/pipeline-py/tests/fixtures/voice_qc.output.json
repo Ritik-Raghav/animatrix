@@ -1,0 +1,35 @@
+{
+  "takes": [
+    {
+      "id": "t1",
+      "transcript": "Every second, the sun turns 4 million tons of itself into light. Eight minutes later, some of that light lands on your face.",
+      "wer": 0.0,
+      "mismatch": [],
+      "duration": 8.0,
+      "wordsPerSec": 2.88,
+      "pitchSemitonesSd": 3.35,
+      "longestPause": 0.44,
+      "score": 0.713,
+      "drawl": {
+        "maxStretchMid": 1.6,
+        "maxStretchEnd": 2.3,
+        "issues": []
+      },
+      "effort": {
+        "f0Hz": 124.1,
+        "tailF0Hz": 118.5,
+        "levelDb": -21.1,
+        "tiltDb": -9.9,
+        "issues": []
+      },
+      "lineIssues": ["s2: sinks low at the end -4.1 st"],
+      "health": {
+        "peakDbfs": -4.2,
+        "noiseFloorDbfs": -46.9,
+        "sampleRate": 48000,
+        "issues": []
+      },
+      "pass": false
+    }
+  ]
+}

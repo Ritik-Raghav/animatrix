@@ -10,3 +10,4 @@ test-results
 **/migrations/**/*.sql
 apps/web/src/components/brand/wordmark-path.ts
 brand/svg
+services/pipeline-py/schemas

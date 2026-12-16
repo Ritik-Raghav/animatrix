@@ -52,6 +52,9 @@ Thumbs.db
 !.vscode/extensions.json
 *.swp
 
+# Audio takes and other large files (ANIMATRIX_DATA_DIR)
+.data/
+
 # ── Logs ──────────────────────────────────────────────────────
 *.log
 npm-debug.log*

@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "takes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "transcript": {
+            "type": "string"
+          },
+          "wer": {
+            "type": "number"
+          },
+          "mismatch": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "duration": {
+            "type": "number"
+          },
+          "wordsPerSec": {
+            "type": "number"
+          },
+          "pitchSemitonesSd": {
+            "type": "number"
+          },
+          "longestPause": {
+            "type": "number"
+          },
+          "score": {
+            "type": "number"
+          },
+          "drawl": {
+            "type": "object",
+            "properties": {
+              "maxStretchMid": {
+                "type": "number"
+              },
+              "maxStretchEnd": {
+                "type": "number"
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "maxStretchMid",
+              "maxStretchEnd",
+              "issues"
+            ],
+            "additionalProperties": false
+          },
+          "effort": {
+            "type": "object",
+            "properties": {
+              "f0Hz": {
+                "type": "number"
+              },
+              "tailF0Hz": {
+                "type": "number"
+              },
+              "levelDb": {
+                "type": "number"
+              },
+              "tiltDb": {
+                "type": "number"
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "f0Hz",
+              "tailF0Hz",
+              "levelDb",
+              "tiltDb",
+              "issues"
+            ],
+            "additionalProperties": false
+          },
+          "lineIssues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "health": {
+            "type": "object",
+            "properties": {
+              "peakDbfs": {
+                "type": "number"
+              },
+              "noiseFloorDbfs": {
+                "type": "number"
+              },
+              "sampleRate": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "peakDbfs",
+              "noiseFloorDbfs",
+              "sampleRate",
+              "issues"
+            ],
+            "additionalProperties": false
+          },
+          "pass": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "transcript",
+          "wer",
+          "mismatch",
+          "duration",
+          "wordsPerSec",
+          "pitchSemitonesSd",
+          "longestPause",
+          "score",
+          "drawl",
+          "effort",
+          "lineIssues",
+          "health",
+          "pass"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "takes"
+  ],
+  "additionalProperties": false
+}

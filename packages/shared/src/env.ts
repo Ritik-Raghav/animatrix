@@ -24,6 +24,22 @@ export function loadRootEnvFile(startDir: string = process.cwd()): string | unde
   }
 }
 
+/** The repository root (the folder with turbo.json), or undefined outside a checkout. */
+export function findRepoRoot(startDir: string = process.cwd()): string | undefined {
+  let dir = startDir;
+  for (;;) {
+    if (existsSync(join(dir, "turbo.json"))) return dir;
+    const parent = dirname(dir);
+    if (parent === dir) return undefined;
+    dir = parent;
+  }
+}
+
+/** Where audio and other large files live: ANIMATRIX_DATA_DIR, or `.data` in the repository. */
+export function dataDir(env: { ANIMATRIX_DATA_DIR: string }): string {
+  return env.ANIMATRIX_DATA_DIR || join(findRepoRoot() ?? process.cwd(), ".data");
+}
+
 export class EnvError extends Error {
   constructor(public readonly issues: string[]) {
     super(`Invalid environment configuration:\n${issues.map((i) => `  - ${i}`).join("\n")}`);
@@ -64,6 +80,8 @@ export const baseEnvSchema = z.object({
   LMSTUDIO_URL: z.url({ protocol: /^https?$/ }).default("http://localhost:1234"),
   /** The creator's Qwen3-TTS service (tts-studio). Inside Docker, host.docker.internal:8765. */
   TTS_URL: z.url({ protocol: /^https?$/ }).default("http://127.0.0.1:8765"),
+  /** Audio takes and other large files, shared by the API and worker (M4a). */
+  ANIMATRIX_DATA_DIR: z.string().trim().default(""),
 });
 
 export const apiEnvSchema = baseEnvSchema.extend({
@@ -80,5 +98,9 @@ export type ApiEnv = z.infer<typeof apiEnvSchema>;
 
 export const workerEnvSchema = baseEnvSchema.extend({
   WORKER_ID: z.string().min(1).optional(),
+  /** The Python with the audio tools' dependencies: the local TTS service's environment. */
+  PIPELINE_PYTHON: z.string().trim().default("python3"),
+  /** services/pipeline-py; found from the repository root when unset. */
+  PIPELINE_DIR: z.string().trim().default(""),
 });
 export type WorkerEnv = z.infer<typeof workerEnvSchema>;

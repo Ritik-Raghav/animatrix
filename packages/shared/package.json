@@ -7,12 +7,15 @@
   "exports": {
     ".": "./src/index.ts",
     "./env": "./src/env.ts",
-    "./logger": "./src/logger.ts"
+    "./logger": "./src/logger.ts",
+    "./tool-schemas": "./src/tool-schemas.ts",
+    "./storage": "./src/storage.ts"
   },
   "scripts": {
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "tool-schemas": "bun scripts/tool-schemas.ts"
   },
   "dependencies": {
     "pino": "10.4.0",

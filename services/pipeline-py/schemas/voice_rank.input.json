@@ -1,0 +1,131 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "takes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "wer": {
+            "type": "number"
+          },
+          "mismatch": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "wordsPerSec": {
+            "type": "number"
+          },
+          "longestPause": {
+            "type": "number"
+          },
+          "score": {
+            "type": "number"
+          },
+          "drawl": {
+            "type": "object",
+            "properties": {
+              "maxStretchMid": {
+                "type": "number"
+              },
+              "maxStretchEnd": {
+                "type": "number"
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "maxStretchMid",
+              "maxStretchEnd",
+              "issues"
+            ]
+          },
+          "effort": {
+            "type": "object",
+            "properties": {
+              "f0Hz": {
+                "type": "number"
+              },
+              "tailF0Hz": {
+                "type": "number"
+              },
+              "levelDb": {
+                "type": "number"
+              },
+              "tiltDb": {
+                "type": "number"
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "f0Hz",
+              "tailF0Hz",
+              "levelDb",
+              "tiltDb",
+              "issues"
+            ]
+          },
+          "lineIssues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "wer",
+          "mismatch",
+          "wordsPerSec",
+          "longestPause",
+          "score"
+        ]
+      }
+    },
+    "hardWords": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "voiceRef": {
+      "type": "object",
+      "properties": {
+        "f0Hz": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "levelDb": {
+          "type": "number"
+        },
+        "tiltDb": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "f0Hz",
+        "levelDb",
+        "tiltDb"
+      ]
+    }
+  },
+  "required": [
+    "takes"
+  ]
+}
