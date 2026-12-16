@@ -994,6 +994,7 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
         kind: j.kind,
         state: j.state,
         progress: j.progress,
+        phase: j.phase,
         error: error.success ? error.data : null,
         createdAt: j.createdAt.toISOString(),
         startedAt: j.startedAt?.toISOString() ?? null,

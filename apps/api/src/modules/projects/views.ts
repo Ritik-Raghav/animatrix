@@ -61,6 +61,7 @@ function toStepView(step: ProjectRow["steps"][number]): StepView {
           id: job.id,
           state: job.state,
           progress: job.progress,
+          phase: job.phase,
           error: error.success ? error.data : null,
           createdAt: job.createdAt.toISOString(),
         }

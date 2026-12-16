@@ -58,6 +58,8 @@ export const stepJobSchema = z.object({
   id: z.string(),
   state: z.enum(JOB_STATES),
   progress: z.number().int(),
+  /** What it's doing now, for the progress bar. */
+  phase: z.string().nullable().default(null),
   error: jobErrorSchema.nullable(),
   createdAt: z.iso.datetime(),
 });
@@ -185,6 +187,7 @@ export const jobListItemSchema = z.object({
   kind: z.string(),
   state: z.enum(JOB_STATES),
   progress: z.number().int(),
+  phase: z.string().nullable().default(null),
   error: jobErrorSchema.nullable(),
   createdAt: z.iso.datetime(),
   startedAt: z.iso.datetime().nullable(),
@@ -202,6 +205,7 @@ export const studioEventSchema = z.object({
   step: z.enum(STEP_KINDS).optional(),
   state: z.string().optional(),
   progress: z.number().int().optional(),
+  phase: z.string().optional(),
 });
 export type StudioEvent = z.infer<typeof studioEventSchema>;
 

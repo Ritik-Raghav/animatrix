@@ -413,6 +413,8 @@ model Job {
   kind           String
   state          JobState  @default(queued)
   progress       Int       @default(0)
+  /// What the job is doing now ("Checking the layout"), shown with the progress bar.
+  phase          String?   @db.VarChar(160)
   attempts       Int       @default(0)
   error          Json?
   /// What a finished job produced, when it's small enough to keep here.
