@@ -1,5 +1,8 @@
+import { generateScript } from "./script";
+import { generateStory } from "./story";
+import { generateResearch } from "./research";
 import type { Database } from "@animatrix/db";
-import { projectBriefSchema, type LlmJobData } from "@animatrix/shared";
+import { projectBriefSchema, type ProjectBrief, type LlmJobData } from "@animatrix/shared";
 import { UnrecoverableError } from "bullmq";
 import type { Publish } from "../events";
 import { describeFailure, generatePitches, type LlmProcessorDeps } from "./llm";
@@ -58,39 +61,44 @@ export async function runStep(deps: StepRunDeps, data: StepData, signal: AbortSi
   await publish("running");
 
   try {
-    if (data.step !== "pitches") throw new Error(`The ${data.step} step has no runner yet.`);
+    if (
+      data.step !== "pitches" &&
+      data.step !== "research" &&
+      data.step !== "hooks" &&
+      data.step !== "beats" &&
+      data.step !== "script"
+    )
+      throw new Error(`The ${data.step} step has no runner yet.`);
     const project = await db.project.findUniqueOrThrow({
       where: { id: data.projectId },
       select: { brief: true, title: true },
     });
     const brief = projectBriefSchema.parse(project.brief);
-    const earlier = (
-      await db.project.findMany({
-        where: { workspaceId: data.workspaceId, deletedAt: null, id: { not: data.projectId } },
-        select: { title: true },
-        orderBy: { updatedAt: "desc" },
-        take: 30,
-      })
-    ).map((p) => p.title);
-    const result = await generatePitches(
-      deps,
-      {
-        workspaceId: data.workspaceId,
-        allowCli: data.allowCli,
-        input: {
-          topic: topicFor(brief, data.note, earlier),
-          format: brief.format,
-          count: data.count ?? DEFAULT_PITCHES,
-        },
-      },
-      signal,
-    );
+    const result =
+      data.step === "script"
+        ? await generateScript(deps, data, brief, signal)
+        : data.step === "hooks" || data.step === "beats"
+          ? await generateStory(deps, data, data.step, signal)
+          : data.step === "research"
+            ? await generateResearch(deps, data, brief, signal)
+            : await writePitches(deps, data, brief, signal);
     await saveDraft(db, data, result);
     await publish("awaiting_review");
-    return result;
+    return "pitches" in result ? result : null;
   } catch (err) {
     if (err instanceof Cancelled) return null;
-    const error = describeFailure(err);
+    const error = describeFailure(
+      err,
+      data.step === "script"
+        ? "Script"
+        : data.step === "hooks"
+          ? "Hook lab"
+          : data.step === "beats"
+            ? "Beat sheet"
+            : data.step === "research"
+              ? "Research"
+              : "Pitches",
+    );
     if (error.code === "internal") deps.logger.error({ err, jobId: data.jobId }, "step crashed");
     await db.$transaction([
       db.job.updateMany({
@@ -110,7 +118,11 @@ export async function runStep(deps: StepRunDeps, data: StepData, signal: AbortSi
 async function saveDraft(
   db: Database,
   data: StepData,
-  result: Awaited<ReturnType<typeof generatePitches>>,
+  result:
+    | Awaited<ReturnType<typeof generatePitches>>
+    | Awaited<ReturnType<typeof generateResearch>>
+    | Awaited<ReturnType<typeof generateStory>>
+    | Awaited<ReturnType<typeof generateScript>>,
 ) {
   await db.$transaction(async (tx) => {
     const step = await tx.step.findUnique({
@@ -122,7 +134,12 @@ async function saveDraft(
     if (step?.state !== "running" || job?.state !== "running") throw new Cancelled();
     const artefact =
       step.artefacts[0] ??
-      (await tx.artefact.create({ data: { stepId: step.id, kind: "pitches" } }));
+      (await tx.artefact.create({
+        data: {
+          stepId: step.id,
+          kind: "story" in result ? result.kind : "research" in result ? "research" : "pitches",
+        },
+      }));
     const last = await tx.artefactVersion.aggregate({
       where: { artefactId: artefact.id },
       _max: { n: true },
@@ -132,7 +149,12 @@ async function saveDraft(
         artefactId: artefact.id,
         n: (last._max.n ?? 0) + 1,
         parentVersionId: artefact.currentVersionId,
-        content: { pitches: result.pitches },
+        content:
+          "story" in result
+            ? result.story
+            : "research" in result
+              ? result.research
+              : { pitches: result.pitches },
         createdBy: "ai",
         modelUsed: result.model,
         promptVersion: result.promptVersion,
@@ -167,7 +189,7 @@ async function saveDraft(
           costMicros: result.costMicros,
           durationMs: result.durationMs,
           warnings: result.warnings,
-          attempts: result.attempts,
+          attempts: result.attempts.map((a) => ({ ...a })),
         },
       },
     });
@@ -177,4 +199,35 @@ async function saveDraft(
     });
     await tx.project.update({ where: { id: data.projectId }, data: { updatedAt: new Date() } });
   });
+}
+
+async function writePitches(
+  deps: StepRunDeps,
+  data: StepData,
+  brief: ProjectBrief,
+  signal: AbortSignal,
+) {
+  const { db } = deps;
+  const earlier = (
+    await db.project.findMany({
+      where: { workspaceId: data.workspaceId, deletedAt: null, id: { not: data.projectId } },
+      select: { title: true },
+      orderBy: { updatedAt: "desc" },
+      take: 30,
+    })
+  ).map((p) => p.title);
+  const result = await generatePitches(
+    deps,
+    {
+      workspaceId: data.workspaceId,
+      allowCli: data.allowCli,
+      input: {
+        topic: topicFor(brief, data.note, earlier),
+        format: brief.format,
+        count: data.count ?? DEFAULT_PITCHES,
+      },
+    },
+    signal,
+  );
+  return result;
 }

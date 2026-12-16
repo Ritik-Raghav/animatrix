@@ -1,3 +1,4 @@
+import { rewriteSelection } from "./script";
 import {
   adapterForCredential,
   costMicros,
@@ -45,6 +46,46 @@ export class JobFailure extends Error {
 /** Local models get a tighter output budget; cloud adapters use their own default. */
 const LOCAL_MAX_OUTPUT = 3_000;
 
+export async function stageChain(
+  deps: LlmProcessorDeps,
+  data: { workspaceId: string; allowCli?: true | undefined },
+  stage: "pitches" | "research" | "hooks" | "beats" | "script",
+) {
+  const label = {
+    pitches: "Pitches",
+    research: "Research",
+    hooks: "Hook lab",
+    beats: "Beat sheet",
+    script: "Script",
+  }[stage];
+  const settings = await deps.db.stageModelSetting.findMany({
+    where: { workspaceId: data.workspaceId, stage },
+    orderBy: { fallbackOrder: "asc" },
+    include: { providerCredential: true },
+  });
+  if (!settings.length) {
+    throw new JobFailure({ code: "no_model", message: `No model is chosen for ${label}.` });
+  }
+  if (
+    !data.allowCli &&
+    settings.some(
+      (s) => LLM_REGISTRY[s.providerCredential.provider as LlmProviderId]?.kind === "cli",
+    )
+  ) {
+    throw new JobFailure({
+      code: "cli",
+      message: `The ${label} connection changed. Start again on the host computer.`,
+    });
+  }
+  const chain: ChainLink[] = settings.map((s) => ({
+    provider: s.providerCredential.provider as LlmProviderId,
+    model: s.model,
+    adapter: adapterForCredential(s.providerCredential, deps),
+  }));
+
+  return chain;
+}
+
 /** Runs the Pitches stage's fallback chain once. Shared by the sample pitch and step 0. */
 export async function generatePitches(
   deps: LlmProcessorDeps,
@@ -60,31 +101,7 @@ export async function generatePitches(
   },
   signal: AbortSignal,
 ): Promise<SamplePitchResult> {
-  const settings = await deps.db.stageModelSetting.findMany({
-    where: { workspaceId: data.workspaceId, stage: "pitches" },
-    orderBy: { fallbackOrder: "asc" },
-    include: { providerCredential: true },
-  });
-  if (!settings.length) {
-    throw new JobFailure({ code: "no_model", message: "No model is chosen for Pitches." });
-  }
-  if (
-    !data.allowCli &&
-    settings.some(
-      (s) => LLM_REGISTRY[s.providerCredential.provider as LlmProviderId]?.kind === "cli",
-    )
-  ) {
-    throw new JobFailure({
-      code: "cli",
-      message: "The Pitches connection changed. Start again on the host computer.",
-    });
-  }
-  const chain: ChainLink[] = settings.map((s) => ({
-    provider: s.providerCredential.provider as LlmProviderId,
-    model: s.model,
-    adapter: adapterForCredential(s.providerCredential, deps),
-  }));
-
+  const chain = await stageChain(deps, data, "pitches");
   const count = data.input.count ?? 1;
   const prompt = pitchesPrompt({ ...data.input, count });
   const started = performance.now();
@@ -122,7 +139,7 @@ export async function generatePitches(
 }
 
 /** What the creator sees when a job fails: never a stack trace, always something to do. */
-export function describeFailure(err: unknown): JobError {
+export function describeFailure(err: unknown, label = "Pitches"): JobError {
   if (err instanceof JobFailure) return err.error;
   if (err instanceof FallbackExhausted) {
     const last = err.last;
@@ -130,8 +147,8 @@ export function describeFailure(err: unknown): JobError {
       code: "all_failed",
       message:
         err.attempts.length === 1
-          ? `The model for Pitches failed: ${err.attempts[0]!.error}`
-          : `All ${err.attempts.length} models for Pitches failed.`,
+          ? `The model for ${label} failed: ${err.attempts[0]!.error}`
+          : `All ${err.attempts.length} models for ${label} failed.`,
       ...(last instanceof ProviderUnavailable && last.hint ? { hint: last.hint } : {}),
       attempts: err.attempts,
     };
@@ -179,7 +196,10 @@ export const createLlmProcessor =
       data: { state: "running", startedAt: new Date(), attempts: { increment: 1 } },
     });
     try {
-      const result = await generatePitches(deps, data, signal ?? new AbortController().signal);
+      const result =
+        data.kind === "script_rewrite"
+          ? await rewriteSelection(deps, data, signal ?? new AbortController().signal)
+          : await generatePitches(deps, data, signal ?? new AbortController().signal);
       await db.$transaction([
         db.usageRecord.create({
           data: {
@@ -197,9 +217,9 @@ export const createLlmProcessor =
         }),
       ]);
       await job.updateProgress(100);
-      return result;
+      return "pitches" in result ? result : null;
     } catch (err) {
-      const error = describeFailure(err);
+      const error = describeFailure(err, data.kind === "script_rewrite" ? "Script" : "Pitches");
       if (error.code === "internal")
         deps.logger.error({ err, jobId: data.jobId }, "llm job crashed");
       await db.job.update({

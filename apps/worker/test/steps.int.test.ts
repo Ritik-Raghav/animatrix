@@ -6,6 +6,7 @@ import { createPrismaClient, type Database } from "@animatrix/db";
 import {
   eventsChannel,
   initialStates,
+  hookStyles,
   pitchesContentSchema,
   QUEUE_PREFIX,
   STEP_KINDS,
@@ -34,12 +35,68 @@ let lastPrompt = "";
 const writer = (provider: LlmProviderId, _options: AdapterOptions = {}): LlmAdapter =>
   ({
     provider,
-    generateStructured: async (req: { messages: { content: string }[] }) => {
+    generateText: (req: { webSearch: boolean }) => {
+      expect(req.webSearch).toBe(true);
+      return Promise.resolve({
+        sourceUrls: [],
+        text: "",
+        model: provider,
+        usage: { inputTokens: 20, outputTokens: 3 },
+      });
+    },
+    generateStructured: async (req: { system?: string; messages: { content: string }[] }) => {
       lastPrompt = req.messages.map((m) => m.content).join("\n");
       const count = Number(/Write (\d+) distinct pitches/.exec(lastPrompt)?.[1] ?? 1);
       await new Promise((r) => setTimeout(r, delayMs));
       return {
-        data: { pitches: Array.from({ length: count }, (_, i) => pitch(i + 1)) },
+        data: req.system?.startsWith("Write narration")
+          ? {
+              lines: [
+                {
+                  beat: 2,
+                  text: "Stars shine.",
+                  facts: [1],
+                  transition: false,
+                  opens: "",
+                  closes: "",
+                },
+              ],
+            }
+          : req.system?.startsWith("Cut unnecessary")
+            ? { text: "Light." }
+            : req.system?.includes("five cold opens")
+              ? { hooks: hookStyles.map((style) => ({ style, opening: style, visual: "Look" })) }
+              : req.system?.includes("beat one")
+                ? {
+                    beats: [
+                      {
+                        question: "Why?",
+                        visual: "Star",
+                        change: "Zoom",
+                        takeaway: "Hot",
+                        job: "Reveal",
+                        seconds: 40,
+                        surprise: false,
+                      },
+                    ],
+                  }
+                : lastPrompt.includes("<material>")
+                  ? {
+                      facts: [
+                        {
+                          source: 1,
+                          claim: "Heat",
+                          quote: "The core is extremely hot",
+                          value: "",
+                          confidence: "high",
+                        },
+                      ],
+                      acts: [
+                        { title: "Start", summary: "Light", seconds: 300 },
+                        { title: "End", summary: "Heat", seconds: 340 },
+                      ],
+                    }
+                  : { pitches: Array.from({ length: count }, (_, i) => pitch(i + 1)) },
         usage: { inputTokens: 300, outputTokens: 900 },
         model: "granite4.2:3b",
         repaired: false,
@@ -80,6 +137,25 @@ describe("pipeline steps on the llm queue (M3a, F08)", () => {
         fallbackOrder: 0,
       },
     });
+    await db.stageModelSetting.create({
+      data: {
+        workspaceId: WORKSPACE,
+        stage: "research",
+        providerCredentialId: provider.id,
+        model: "granite4.2:3b",
+        fallbackOrder: 0,
+      },
+    });
+    for (const stage of ["hooks", "beats", "script"] as const)
+      await db.stageModelSetting.create({
+        data: {
+          workspaceId: WORKSPACE,
+          stage,
+          providerCredentialId: provider.id,
+          model: "granite4.2:3b",
+          fallbackOrder: 0,
+        },
+      });
     const redisUrl = `redis://${redisContainer.getHost()}:${redisContainer.getMappedPort(6379)}`;
     worker = await startWorker({
       redisUrl,
@@ -147,6 +223,119 @@ describe("pipeline steps on the llm queue (M3a, F08)", () => {
     return { project, step, jobId, job };
   }
 
+  it.each([null, "claudeCode", "codex"] as const)(
+    "F09-T01: writes a timed outline from the selected pitch with account override %s",
+    async (account) => {
+      if (account)
+        await db.providerCredential.create({
+          data: { workspaceId: WORKSPACE, kind: "llm", provider: account, label: account },
+        });
+      const { project, step, job } = await queued("Solar fusion");
+      await job.waitUntilFinished(events, 15000);
+      await db.step.update({ where: { id: step.id }, data: { state: "approved" } });
+      await db.artefactVersion.updateMany({
+        where: { artefact: { stepId: step.id } },
+        data: { choice: 1 },
+      });
+      const target = await db.step.update({
+        where: { projectId_kind: { projectId: project.id, kind: "research" } },
+        data: { state: "queued" },
+      });
+      const jobId = randomUUID();
+      await db.job.create({
+        data: { id: jobId, stepId: target.id, queue: "llm", kind: "step_run" },
+      });
+      const run = await queue.add(
+        "step_run",
+        {
+          kind: "step_run",
+          step: "research",
+          stepId: target.id,
+          jobId,
+          workspaceId: WORKSPACE,
+          projectId: project.id,
+          ...(account ? { allowCli: true as const } : {}),
+          research: {
+            ...(account ? { autoProvider: account } : {}),
+            search: Boolean(account),
+            urls: [],
+            pdfs: [{ name: "Sun.pdf", pages: ["", "The core is extremely hot."] }],
+          },
+        },
+        { jobId, attempts: 1 },
+      );
+      await run.waitUntilFinished(events, 15000);
+      expect(lastPrompt).toContain("Pitch 2");
+      const records = await db.usageRecord.findMany({ where: { jobId } });
+      expect(records.map((r) => r.provider)).toEqual(account ? [account, account] : ["ollama"]);
+      const saved = await db.step.findUniqueOrThrow({
+        where: { id: target.id },
+        include: { artefacts: { include: { currentVersion: true } } },
+      });
+      expect(saved.state).toBe("awaiting_review");
+      expect(saved.artefacts[0]?.currentVersion?.content).toMatchObject({
+        facts: [{ verifiedBy: "ai", source: { name: "Sun.pdf", page: 2 } }],
+        acts: [{ seconds: 300 }, { seconds: 340 }],
+      });
+      if (!account) {
+        await db.step.update({ where: { id: target.id }, data: { state: "approved" } });
+        for (const kind of ["hooks", "beats", "script"] as const) {
+          const current = await db.step.update({
+            where: { projectId_kind: { projectId: project.id, kind } },
+            data: { state: "queued" },
+          });
+          const id = randomUUID();
+          await db.job.create({ data: { id, stepId: current.id, queue: "llm", kind: "step_run" } });
+          const next = await queue.add(
+            "step_run",
+            {
+              kind: "step_run",
+              step: kind,
+              stepId: current.id,
+              jobId: id,
+              projectId: project.id,
+              workspaceId: WORKSPACE,
+            },
+            { jobId: id, attempts: 1 },
+          );
+          await next.waitUntilFinished(events, 15000);
+          const v = await db.artefactVersion.findFirstOrThrow({
+            where: { artefact: { stepId: current.id } },
+          });
+          if (kind === "hooks") {
+            await db.artefactVersion.update({ where: { id: v.id }, data: { choice: 3 } });
+            await db.step.update({ where: { id: current.id }, data: { state: "approved" } });
+          } else if (kind === "beats") {
+            expect(v.content).toMatchObject({
+              beats: [{ question: "demonstration", seconds: 1 }, { seconds: 639 }],
+            });
+            await db.step.update({ where: { id: current.id }, data: { state: "approved" } });
+          } else {
+            expect(v.content).toMatchObject({
+              lines: [{ text: "demonstration" }, { text: "Stars shine.", facts: [1] }],
+            });
+            const jobId = randomUUID();
+            await db.job.create({ data: { id: jobId, kind: "script_rewrite", queue: "llm" } });
+            const rewrite = await queue.add(
+              "script_rewrite",
+              {
+                kind: "script_rewrite",
+                workspaceId: WORKSPACE,
+                jobId,
+                input: { action: "tighten", text: "Stars shine." },
+              },
+              { jobId, attempts: 1 },
+            );
+            await rewrite.waitUntilFinished(events, 15000);
+            expect((await db.job.findUniqueOrThrow({ where: { id: jobId } })).result).toMatchObject(
+              { text: "Light." },
+            );
+            expect(await db.artefactVersion.count({ where: { artefactId: v.artefactId } })).toBe(1);
+          }
+        }
+      }
+    },
+  );
   it("writes the pitches as a new version and waits for the creator", async () => {
     await db.project.create({
       data: { workspaceId: WORKSPACE, title: "Light Never Ages", slug: "light", brief: {} },
