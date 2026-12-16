@@ -1,3 +1,8 @@
+import type { pipelineConfig } from "../config";
+import type { runTool } from "../runners/python";
+import type { Publish } from "../events";
+import { narrationJobSchema } from "@animatrix/shared";
+import { runNarration } from "./narration";
 import { CredentialError, isAiError, ProviderUnavailable, unloadOllamaModels } from "@animatrix/ai";
 import { SecretError, type Keyring } from "@animatrix/ai/secrets";
 import type { Database } from "@animatrix/db";
@@ -16,6 +21,9 @@ import { GpuBusy, withGpuLock } from "../gpu-lock";
 
 export interface TtsProcessorDeps {
   db: Database;
+  pipeline?: ReturnType<typeof pipelineConfig>;
+  tool?: typeof runTool;
+  publish?: Publish;
   logger: Logger;
   keyring: Keyring | null;
   ttsUrl: string;
@@ -116,6 +124,9 @@ async function preview(
 /** Jobs on the `tts` queue (ARCHITECTURE.md sections 7.5 and 8.1). */
 export const createTtsProcessor =
   (deps: TtsProcessorDeps) => async (job: Job<unknown>, _token?: string, signal?: AbortSignal) => {
+    const narration = narrationJobSchema.safeParse(job.data);
+    if (narration.success)
+      return runNarration(deps, narration.data, signal ?? new AbortController().signal);
     const data = ttsJobDataSchema.parse(job.data);
     const { db } = deps;
     await db.job.update({

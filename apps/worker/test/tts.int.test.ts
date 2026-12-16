@@ -1,3 +1,8 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { runTool } from "../src/runners/python";
+import { narrationSchema, type NarrationJob } from "@animatrix/shared";
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -63,7 +68,69 @@ describe("voice previews on the tts queue (F05-T02)", () => {
   let redisContainer: StartedTestContainer;
   let db: Database;
   let worker: RunningWorker;
-  let queue: Queue<TtsJobData>;
+  let queue: Queue<TtsJobData | NarrationJob>;
+  let dataDir: string;
+  let native = false;
+  let nativeResult: ReturnType<typeof narrationSchema.parse> | undefined;
+  const counts: number[] = [];
+  const reused: number[] = [];
+  const tool: typeof runTool = async (name, input, options) => {
+    if (name === "video_studio" && "groups" in input && nativeResult) {
+      expect(input).toMatchObject({
+        format: "short",
+        takeCount: 5,
+        speaker: "aiden",
+        redo: false,
+        previousTakes: 0,
+      });
+      expect(input.groups[0]!.lines.map((l) => l.id)).toEqual(nativeResult.lines.map((l) => l.id));
+      const { ref, tracks, lines, peaks, duration } = nativeResult;
+      return { ref, tracks, master: { lines, peaks, duration } } as Awaited<
+        ReturnType<typeof runTool<typeof name>>
+      >;
+    }
+    if (name === "voice_qc" && "takes" in input) {
+      counts.push(input.takes.length);
+      return {
+        takes: input.takes.map((take, i) => ({
+          id: take.id,
+          transcript: "The sun",
+          wer: i ? 0 : 0.02,
+          mismatch: i ? [] : ["sun:son"],
+          duration: 1,
+          wordsPerSec: 2,
+          pitchSemitonesSd: 2,
+          longestPause: 0.2,
+          score: i ? 1 : 10,
+          drawl: { maxStretchMid: 1, maxStretchEnd: 1, issues: [] },
+          effort: { f0Hz: 110, tailF0Hz: 110, levelDb: -18, tiltDb: -10, issues: [] },
+          lineIssues: [],
+          health: { peakDbfs: -1, noiseFloorDbfs: -70, sampleRate: 24000, issues: [] },
+          pass: true,
+        })),
+      } as Awaited<ReturnType<typeof runTool<typeof name>>>;
+    }
+    if (name === "voice_build" && "paragraphs" in input) {
+      const lines = input.paragraphs.flatMap((p) => p.lines);
+      reused.push(lines.filter((l) => l.reuse).length);
+      return {
+        lines: lines.map((l, i) => ({
+          id: l.id,
+          para: "a",
+          file: "test.wav",
+          start: i,
+          duration: 1,
+          warnings: [],
+          words: [],
+        })),
+        duration: 2,
+        peaks: [],
+        wav: "test.wav",
+        mp3: "test.mp3",
+      } as Awaited<ReturnType<typeof runTool<typeof name>>>;
+    }
+    return runTool(name, input, options);
+  };
   let events: QueueEvents;
   let connection: Redis;
   let providerId: string;
@@ -86,6 +153,7 @@ describe("voice previews on the tts queue (F05-T02)", () => {
       })
     ).id;
     const redisUrl = `redis://${redisContainer.getHost()}:${redisContainer.getMappedPort(6379)}`;
+    dataDir = await mkdtemp(join(tmpdir(), "animatrix-voice-"));
     worker = await startWorker({
       redisUrl,
       logger: pino({ level: "silent" }),
@@ -98,6 +166,15 @@ describe("voice previews on the tts queue (F05-T02)", () => {
         ttsUrl: "http://tts.test:8765",
         ollamaUrl: "http://ollama.test:11434",
         fetch: ttsService,
+        tool,
+        pipeline: {
+          get voice2() {
+            return native;
+          },
+          python: "python3",
+          dataDir,
+          dir: fileURLToPath(new URL("../../../services/pipeline-py", import.meta.url)),
+        },
       },
     });
     connection = new Redis(redisUrl, { maxRetriesPerRequest: null });
@@ -107,6 +184,7 @@ describe("voice previews on the tts queue (F05-T02)", () => {
   });
 
   afterAll(async () => {
+    if (dataDir) await rm(dataDir, { recursive: true, force: true });
     await events?.close();
     await queue?.close();
     await worker?.stop();
@@ -115,6 +193,105 @@ describe("voice previews on the tts queue (F05-T02)", () => {
     await Promise.allSettled([pg?.stop(), redisContainer?.stop()]);
   });
 
+  it("F13-T04: rank a perfect take first, rebuild a pick and reuse the other line on a redo", async () => {
+    const project = await db.project.create({
+      data: {
+        workspaceId: WORKSPACE,
+        title: "Sun",
+        slug: "sun",
+        brief: { topic: "The Sun", format: "short" },
+        steps: {
+          create: [
+            { kind: "script", state: "locked" },
+            { kind: "voice", state: "queued" },
+          ],
+        },
+      },
+      include: { steps: true },
+    });
+    const stepId = project.steps.find((s) => s.kind === "voice")!.id;
+    const lines = ["The sun.", "A star."].map((text) => ({
+      id: randomUUID(),
+      text,
+      section: "Intro",
+      job: "Ask",
+      visual: "Sun",
+      facts: [],
+      surprise: false,
+      transition: true,
+      opens: "",
+      closes: "",
+    }));
+    const script = await db.artefact.create({
+      data: { stepId: project.steps.find((s) => s.kind === "script")!.id, kind: "script" },
+    });
+    const v = await db.artefactVersion.create({
+      data: {
+        artefactId: script.id,
+        n: 1,
+        createdBy: "user",
+        content: { researchVersion: randomUUID(), lines },
+      },
+    });
+    await db.artefact.update({ where: { id: script.id }, data: { currentVersionId: v.id } });
+    async function run(request: NarrationJob["request"]) {
+      const jobId = randomUUID();
+      await db.step.update({ where: { id: stepId }, data: { state: "queued" } });
+      await db.job.create({ data: { id: jobId, stepId, kind: "narration", queue: "tts" } });
+      const job = await queue.add(
+        "narration",
+        {
+          kind: "narration",
+          jobId,
+          workspaceId: WORKSPACE,
+          stepId,
+          projectId: project.id,
+          request,
+          voice:
+            request.mode === "recording"
+              ? { provider: "recording", voiceName: "My voice" }
+              : {
+                  providerId,
+                  provider: "qwenLocal",
+                  voiceId: "aiden",
+                  voiceName: "Aiden",
+                  settings: { speed: 1, style: "", seed: 7000 },
+                },
+          pronunciations: [],
+        },
+        { jobId },
+      );
+      await job.waitUntilFinished(events, 10000);
+      const art = await db.artefact.findFirstOrThrow({
+        where: { stepId },
+        include: { currentVersion: true },
+      });
+      return narrationSchema.parse(art.currentVersion!.content);
+    }
+    const draft = await run({ mode: "generate", takes: 2 });
+    expect(draft.ref.f0Hz).toBe(110);
+    const first = draft.tracks[0]!;
+    expect(first.selected).toBe(first.takes[1]!.id);
+    const pick = await run({ mode: "pick", takeId: first.takes[0]!.id });
+    expect(pick.tracks[0]!.selected).toBe(first.takes[0]!.id);
+    const next = await run({ mode: "redo", lineId: lines[0]!.id, takes: 2 });
+    expect(next.tracks[1]?.replacement).toBe(true);
+    expect(counts).toEqual([2, 2]);
+    expect(reused).toEqual([0, 0, 1]);
+    nativeResult = draft;
+    native = true;
+    try {
+      const batch = await run({ mode: "generate", takes: 5 });
+      expect(batch.lines).toEqual(draft.lines);
+      expect(counts).toEqual([2, 2]);
+      expect(reused).toEqual([0, 0, 1]);
+    } finally {
+      native = false;
+    }
+    const recording = await run({ mode: "recording", recordingIds: [randomUUID()] });
+    expect(recording.voice.provider).toBe("recording");
+    expect(recording.tracks.map((t) => t.lineIds)).toEqual(lines.map((l) => [l.id]));
+  });
   async function preview(seed: number, settingsKey: string) {
     const jobId = randomUUID();
     await db.job.create({ data: { id: jobId, queue: "tts", kind: "voice_preview" } });

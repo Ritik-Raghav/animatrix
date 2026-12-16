@@ -1,7 +1,7 @@
 import { keyringFromEnv } from "@animatrix/ai/secrets";
 import { createPrismaClient } from "@animatrix/db";
 import { createLogger } from "@animatrix/shared/logger";
-import { loadConfig } from "./config";
+import { loadConfig, pipelineConfig } from "./config";
 import { startWorker } from "./runtime";
 import { APP_VERSION } from "./version";
 
@@ -24,7 +24,13 @@ const worker = await startWorker({
   version: APP_VERSION,
   ...(env.WORKER_ID ? { workerId: env.WORKER_ID } : {}),
   llm: { db, keyring, localUrls: { ollama: env.OLLAMA_URL, lmstudio: env.LMSTUDIO_URL } },
-  tts: { db, keyring, ttsUrl: env.TTS_URL, ollamaUrl: env.OLLAMA_URL },
+  tts: {
+    pipeline: pipelineConfig(env),
+    db,
+    keyring,
+    ttsUrl: env.TTS_URL,
+    ollamaUrl: env.OLLAMA_URL,
+  },
 });
 
 let shuttingDown = false;

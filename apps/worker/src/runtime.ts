@@ -100,11 +100,15 @@ export async function startWorker({
     // One at a time: local voices need the whole graphics card (section 8.1).
     consume(
       "tts",
-      new Worker("tts", createTtsProcessor({ ...tts, logger, redis: commands }), {
-        connection,
-        prefix: QUEUE_PREFIX,
-        concurrency: 1,
-      }),
+      new Worker(
+        "tts",
+        createTtsProcessor({ ...tts, publish: redisPublisher(commands), logger, redis: commands }),
+        {
+          connection,
+          prefix: QUEUE_PREFIX,
+          concurrency: 1,
+        },
+      ),
     );
   }
   await Promise.all(workers.map((w) => w.waitUntilReady()));
