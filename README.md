@@ -9,7 +9,7 @@
 
 Animatrix runs the whole production pipeline (pitches → research → hook → beats → script → voice → word timing → animation → sound → 4K render → automated QC → publishing kit) as a web app, with the creator approving every checkpoint. It works with cloud models (Claude, OpenAI, Gemini) or fully local ones (Ollama, LM Studio).
 
-> **Status** The guided workflow runs through Script review and locking (M3d). See [Features](docs/FEATURES.md) for planned stages.
+> **Status** The guided workflow runs through AI voice review and locking (M4b). See [Features](docs/FEATURES.md) for planned stages.
 
 ## Docs
 
@@ -48,6 +48,18 @@ Or run everything from source in containers, at http://localhost:8080:
 ```bash
 bun run stack:up
 ```
+
+### Local video-studio narration
+
+For the original Qwen batch workflow, set `PIPELINE_PYTHON` to the absolute path of TTS Studio’s Python interpreter and `ANIMATRIX_VOICE2` to the absolute path of your trusted `video-studio/tools/voice2.py`. Restart the worker. This path runs on the host with CUDA, FFmpeg, Qwen, Whisper and MMS installed. Each build gets its own video-studio directory.
+
+For previews on the same GPU, start TTS Studio from the Animatrix root with the following command when port 8765 is free. This setup expects the models in the local cache. Set `TTS_STUDIO_DIR` if the installation lives elsewhere.
+
+```bash
+HF_HUB_OFFLINE=1 ~/AI/tts-studio/.venv/bin/python services/pipeline-py/preview_server.py
+```
+
+The preview server loads Qwen on demand and releases the weights after each preview. The regular TTS Studio launcher holds Qwen in memory, which can leave too little room for the batch on a 6 GB GPU. Full narration can run without a preview server once the default voice is saved.
 
 ## Scripts
 

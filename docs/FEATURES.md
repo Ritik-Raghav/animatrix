@@ -149,6 +149,8 @@
 
 **Purpose:** users bring any **supported** model: cloud APIs or local models. Only allowlisted providers and models can be used.
 
+**Step models.** Choose a primary and up to two ordered fallbacks per step, including Style frames, Animation, Sound and Render and QC. Animation, sound planning and quality checks can be configured before their runners ship. Voice uses its own TTS settings and Timing uses alignment.
+
 **Supported providers (allowlist in `packages/ai/registry.ts`)**
 
 | Provider         | Type      | Connection                                                       |
@@ -163,7 +165,7 @@
 
 - Add or remove a provider; several keys per provider (for example "personal" and "work").
 - **Test connection** button: lists available models, measures latency.
-- **Model per pipeline stage:** pitches, research, hooks, beats, script, publishing kit, retention review. Each stage has a recommended default; users can override it.
+- **Model per pipeline stage:** pitches, research, hooks, beats, script, style frames, animation, sound, render and QC, publishing kit, retention review. Each stage has a recommended default; users can override it.
 - **Model tiers** shown as badges: _Recommended_, _Supported_, _May give weaker results_ (local models below the size threshold).
 - **Fallback chain** per stage: if the primary fails (rate limit or outage), try the next model, and tell the user which one was used.
 - Generation settings per stage: temperature, max output tokens (with safe bounds).
@@ -482,7 +484,15 @@ The review table shows claims, values, quotations, links or PDF pages, confidenc
 
 ## F13: Voiceover and voice QC (step 3) (P0)
 
-**M4a (foundations) built:** the voice QC rules and tools behind this step, ported from video-studio with their tuned thresholds, run under the Python tools contract (ARCHITECTURE.md section 8.2). F13-T01 to T03 and the ranking part of T04 are unit tested in `services/pipeline-py/tests`. The step's screens, takes and storage use arrive in M4b (AI voice) and M4c (own voice).
+**M4a (foundations) built:** the voice QC rules and tools behind this step, ported from video-studio with their tuned thresholds, run under the Python tools contract (ARCHITECTURE.md section 8.2). F13-T01 to T03 and the ranking part of T04 are unit tested in `services/pipeline-py/tests`. Own recordings use the M4c workflow below.
+
+**Local video-studio mode.** With the original voice tool configured, Qwen uses the same batch generation, GPU Whisper checks, ranking, retries and mastering as the previous video projects. Animatrix generates the paragraph groupings and directions from the locked script and uses a saved voice style when provided. Shorts target 3 words per second and explainers 2.6. The original seed sequence and natural speed apply to narration. Preview settings still apply to previews.
+
+**Own voice (M4c).** After locking the script, choose **Upload** for a complete reading or **Record** for a line-by-line teleprompter. To switch from a draft, open **Create a new version** in Voice. Uploads accept audio-only WAV, FLAC or MP3 at 16 kHz or higher up to 500 MB. Use **Record again** to replace an individual take before submitting. Browser takes stay in memory until submission, so keep the page open. Choose **Process recording** to clean, align and review your reading. Full uploads keep their pauses. Separate takes use the standard gaps between lines and sections. Both paths work without a saved TTS voice.
+
+**AI narration (M4b).** Lock the script and choose **Go to Voice**. Save a default voice under **AI providers → Voice**. **Generate narration** uses five takes per paragraph by default, with two more rounds of three only for paragraphs without a passing take. Cloud voices may charge for every attempt. Consecutive lines in a section are grouped up to 400 characters.
+
+Select a script line and play the master from its start. A is the current take. Pick another take number to load it as B. Compare the recordings, inspect the transcript and checks, then choose **Use this take** or **Regenerate line**. Each operation saves a new version. A replacement changes only its line in the master. The player follows the words and supports keyboard seeking. Review the mastered MP3 and explain any failed checks you keep before **Approve and lock**.
 
 **Purpose:** clean, natural narration that matches the script word for word.
 
@@ -495,7 +505,7 @@ The review table shows claims, values, quotations, links or PDF pages, confidenc
   - **drawl check:** no word longer than 1.9× the voice's typical time per letter (2.3× on a sentence's last word); no comma pause over 0.65 s
   - **hush check:** the take's pitch, level and tilt stay within limits of the voice profile
   - clipping, noise floor, sample rate
-- Player: waveform, per-word highlighting, A/B two takes.
+- Player: click or tap the waveform to seek. Drag to preview the time and highlighted word, then release to seek once and resume if already playing. Keyboard focus stays visible. Compare two takes A/B.
 - **Lock** the audio once approved.
 
 **Tests**
@@ -511,12 +521,17 @@ The review table shows claims, values, quotations, links or PDF pages, confidenc
 | F13-T07 | V     | Final narration is mastered to the target loudness ±0.5 LU (measured with ffmpeg `ebur128`)                                    |
 | F13-T08 | E     | Record 3 lines in the browser, re-record line 2, approve                                                                       |
 | F13-T09 | I     | Re-generating one line re-runs alignment only for that line and re-times downstream scenes                                     |
+| F13-T10 | E     | Seek before playback, scrub while playing, check one seek per gesture and keyboard focus                                       |
 
 ---
 
 ## F14: Word alignment and timeline (step 4) (P0)
 
 **Purpose:** narration sets the timing. Every animation is triggered by a word.
+
+**M4d built.** Lock Voice to create the timing map automatically. Use **Go to Timing** to select a line, click a word or seek in the waveform. The controls adjust a boundary by 10 ms without crossing another word. Frame numbers can be viewed at 30 or 60 fps. Add a unique cue name, then click it in the cue sheet to return to that word. Red markers show cue positions on the waveform.
+
+Open **Pauses and holds** to set gaps between lines or sections, or add a hold after the selected line. Blank gaps retain the recording’s spacing. Playback previews those changes without rewriting Voice. **Save timing** creates a version and marks dependent drafts stale. **Download JSON** exports the current map including unsaved changes. Older locked projects can save their first map here. Retakes retain anchors on matching words and discard manual boundaries on changed takes.
 
 **Variations**
 
@@ -539,6 +554,12 @@ The review table shows claims, values, quotations, links or PDF pages, confidenc
 ## F15: Style frames, model sheets and animatic (step 5) (P1)
 
 **Purpose:** approve the look cheaply before expensive animation.
+
+**Step 5 built.** Open **Style frames** from saved Timing. **Generate style frames** uses its own model chain (inheriting Script settings only while unset) to draw a shared model sheet, then lay out boards against the locked lines and named cues. The first run uses one model request for drawings and one for each group of up to 24 boards, before retries. New sets default to **Mixed by scene**. Neon lab anchors the main explanation and Bright flat illustrates related stories. Both share the same drawings. Select a single treatment to override the mix. Saved brand colours take priority. Existing Studio and Print sets remain readable.
+
+Use **Frames** to review 8–10 key moments, or switch to all boards for a longer reading. Save comments, approve a frame, or mark a commented frame for changes. **Revise** restages marked boards using the existing models. **Generate new set** redraws the models and all boards. The version menu retains earlier sets for the same timing.
+
+**Model sheet** shows both treatments side by side at Fit or 15%, or at a 600 px reference size at 100%. **Animatic** uses the narration clock at 60 fps and offers sound-off review. A 0.7-second circular iris reveals a changed treatment. Review stills show the unobscured board. Landscape is 1280 × 720 and Shorts are 720 × 1280. This is a browser preview. Use **Approve look** when ready for Animation. Resolve marked changes first.
 
 **Variations**
 
@@ -580,6 +601,7 @@ The review table shows claims, values, quotations, links or PDF pages, confidenc
 | F16-T05 | I     | Re-render only changed frame ranges and splice them in; frame count unchanged                                                                                  |
 | F16-T06 | E     | Bind a cue to a word from the timeline; preview jumps to that frame                                                                                            |
 | F16-T07 | E     | Player keyboard controls: Space, J/K/L, ←/→ frame step                                                                                                         |
+| F16-T08 | U     | Video 4's clock and outputs: 0.8 s lead-in, 1.2 s title card, 20 s end screen, cues within 1 frame, 4K master and 1080p proxy                                  |
 
 ---
 
@@ -617,7 +639,7 @@ The review table shows claims, values, quotations, links or PDF pages, confidenc
 
 **Variations**
 
-- Presets: 4K60, 4K30, 1080p60, 1080p30, plus a 1080p review proxy.
+- Presets: 4K60 (studio default), 4K30, 1080p60, 1080p30, plus a 1080p review proxy.
 - GPU rendering (Vulkan) with automatic software fallback.
 - **Chunked, resumable** render (default 8 chunks); lossless join; mux with the master audio.
 - Estimated time before starting, live progress (fps, ETA), cancel, resume after a crash.
