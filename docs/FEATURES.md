@@ -1,6 +1,6 @@
 # Animatrix: Feature Specification, Variations and Test Plan
 
-> **Animatrix** turns a topic into a finished, publish-ready animated explainer video: pitches → research → hook → beats → script → voice → timing → style frames → animation → sound → render → QC → publishing kit → retention review.
+> **Animatrix** turns a topic into a finished, publish-ready animated explainer video: pitches → research → hook → beats → script → voice → timing → style frames → animation → sound → render → QC → publishing kit.
 >
 > This document lists **every feature**, the **variations** a user can choose within it, the **states** the UI must handle, and the **tests** that prove it works. It is the source of truth for scope. `ARCHITECTURE.md` describes how it is built.
 
@@ -46,7 +46,6 @@
 | F19 | Automated quality checks                                             | 8             | P0       |
 | F20 | Publishing kit (titles, description, chapters, captions, thumbnails) | 9             | P0       |
 | F21 | Shorts generator                                                     | 9             | P1       |
-| F22 | Retention review                                                     | 10            | P1       |
 | F23 | Job system and live progress                                         | all           | P0       |
 | F24 | Asset library and storage                                            | all           | P0       |
 | F25 | Notifications                                                        | all           | P1       |
@@ -54,6 +53,8 @@
 | F27 | Demo mode                                                            | none          | P0       |
 | F28 | App shell: settings, themes, shortcuts, accessibility                | none          | P0       |
 | F29 | Admin, health and observability                                      | none          | P1       |
+| F30 | Standalone animation                                                 | none          | P1       |
+| F31 | Standalone text to speech                                            | none          | P1       |
 
 ---
 
@@ -165,7 +166,7 @@
 
 - Add or remove a provider; several keys per provider (for example "personal" and "work").
 - **Test connection** button: lists available models, measures latency.
-- **Model per pipeline stage:** pitches, research, hooks, beats, script, style frames, animation, sound, render and QC, publishing kit, retention review. Each stage has a recommended default; users can override it.
+- **Model per pipeline stage:** pitches, research, hooks, beats, script, style frames, animation, sound, render and QC, publishing kit. Each stage has a recommended default; users can override it.
 - **Model tiers** shown as badges: _Recommended_, _Supported_, _May give weaker results_ (local models below the size threshold).
 - **Fallback chain** per stage: if the primary fails (rate limit or outage), try the next model, and tell the user which one was used.
 - Generation settings per stage: temperature, max output tokens (with safe bounds).
@@ -274,7 +275,7 @@ Every adapter converts its output to 48 kHz mono 16-bit WAV with ffmpeg, which t
 
 ## F06: Projects and the pipeline board (P0)
 
-**Built (M3a).** Home, Projects and the Topic queue read the projects API instead of browser storage; the Topic queue a browser had saved is imported once, the first time Home loads with an empty queue. A pitch drafted on Home has **Start this video**, which creates a project with that pitch chosen (and takes its topic out of the queue). Each project opens on its own screen at `/projects/<id>`: the 13 steps down the side in three groups (a step picker on phones), and the open step's work beside them. The open step is kept in the address, so finishing it doesn't move the screen on. Projects can be archived or deleted; deleting returns the topic to the queue. Board and timeline views, duplicate, Autopilot and starting a project straight from a typed topic without a pitch remain planned.
+**Built (M3a).** Home, Projects and the Topic queue read the projects API instead of browser storage; the Topic queue a browser had saved is imported once, the first time Home loads with an empty queue. A pitch drafted on Home has **Start this video**, which creates a project with that pitch chosen (and takes its topic out of the queue). Each project opens on its own screen at `/projects/<id>`: the 12 steps down the side in three groups (a step picker on phones), and the open step's work beside them. The open step is kept in the address, so finishing it doesn't move the screen on. Projects can be archived or deleted; deleting returns the topic to the queue. Board and timeline views, duplicate, Autopilot and starting a project straight from a typed topic without a pitch remain planned.
 
 **Current frontend:** The Projects list searches titles, filters by status, step or updated month, and sorts by date or title. Select a video to inspect its frame, pipeline position and pending decisions, and **Open project**. Below 1280 px, the preview expands inside the list. Start a video opens the Home composer. Screen tests run these screens on the sample data (`animatrix:studio-source = sample`), so they never write to a developer's database.
 
@@ -620,6 +621,8 @@ Review each batch on its preview: add comments pinned to a moment, then **Reques
 
 **Purpose:** professional sound that is safe to monetise.
 
+**Built (M6a, 16 December). Same flow as video-studio.** Open **Sound** after approving the animation and press **Design the sound**. The Sound model chain (Claude Code or Codex) works in the project's workspace as video-studio's sound was made: it writes the sound plan (music by act, effects by scene), places sounds from the library on the animation's own words and events, synthesises its own effects (video-studio's synthesis helpers, in a sandbox) and writes the cue sheets; the worker mixes them with video-studio's `mix.py` rules and checks every target, sending misses back for up to two rounds. When the library hasn't got a recording a scene needs, the model shortlists real Pixabay pages (found by web search). Pixabay's pages need a browser, so the creator opens each one, ticks that it isn't "Content ID registered" or AI-generated, downloads it and adds the file (or skips it); new music is checked for vocals and anything with vocals is left out. Review the mix on the approved animation's previews: loudness, true peak, masking, the plan, the credits for the description and comments pinned to moments; **Request changes** or **Approve the mix** (only once every new sound is added or skipped and mixed). The library starts with the creator's video-studio sounds (`import:sounds`: 249 files with their licences, own syntheses and cuts of downloaded recordings). Not built yet: the library page, uploads outside picks, and orphan cleanup.
+
 **Variations**
 
 - **Library:** upload music and SFX, each with source URL, licence type, attribution text, Content ID status, checksum.
@@ -631,22 +634,29 @@ Review each batch on its preview: add comments pinned to a moment, then **Reques
 
 **Tests**
 
-| ID      | Level | Test                                                                                         |
-| ------- | ----- | -------------------------------------------------------------------------------------------- |
-| F17-T01 | U     | Licence rules: CC BY-NC is blocked; CC BY requires attribution text                          |
-| F17-T02 | I     | A track can't be placed until its licence is set and allowed                                 |
-| F17-T03 | V     | Master: integrated loudness −14 ±0.5 LUFS, true peak ≤ −1 dBTP                               |
-| F17-T04 | U     | Loudness parser treats `nan`/`-inf` blocks as silence (series stay aligned)                  |
-| F17-T05 | U     | Short SFX (< 400 ms) are padded for measurement; absurd gain (> +40 dB) aborts with an error |
-| F17-T06 | V     | Masking scan: effects within 6 LU of the voice in < 1 % of speech                            |
-| F17-T07 | I     | Music is never looped; a region longer than its track is rejected                            |
-| F17-T08 | U     | Credits text lists every used track with its attribution, and nothing unused                 |
+| ID      | Level | Test                                                                                                       |
+| ------- | ----- | ---------------------------------------------------------------------------------------------------------- |
+| F17-T01 | U     | Licence rules: CC BY-NC is blocked; CC BY requires attribution text                                        |
+| F17-T02 | I     | A track can't be placed until its licence is set and allowed                                               |
+| F17-T03 | V     | Master: integrated loudness −14 ±0.5 LUFS, true peak ≤ −1 dBTP                                             |
+| F17-T04 | U     | Loudness parser treats `nan`/`-inf` blocks as silence (series stay aligned)                                |
+| F17-T05 | U     | Short SFX (< 400 ms) are padded for measurement; absurd gain (> +40 dB) aborts with an error               |
+| F17-T06 | V     | Masking scan: effects within 6 LU of the voice in < 1 % of speech                                          |
+| F17-T07 | I     | Music is never looped; a region longer than its track is rejected                                          |
+| F17-T08 | U     | Credits text lists every used track with its attribution, and nothing unused                               |
+| F17-T09 | U     | A sound review only skips or restores picks and adds comments; sounds are added through their upload       |
+| F17-T10 | I     | The designer synthesises in the sandbox, a missing sound goes back to it, and the mix reaches every target |
+| F17-T11 | E     | A new sound needs the page check ticked before its downloaded file can be added                            |
+| F17-T12 | E     | Review the mix's numbers and credits, comment at a moment and ask for changes                              |
+| F17-T13 | E     | The first run explains where the sounds come from                                                          |
 
 ---
 
 ## F18: Final render (step 8) (P0)
 
 **Purpose:** a high-quality master file.
+
+**Built.** Approve the mix in Sound and open **Render and QC**. Choose the output size and frame rate, then **Render and check**. Portrait projects retain their orientation. The default is 4K at 60 fps. Progress shows the chunk and measured speed after the first new chunk, with time remaining once the job has advanced. Cancel and run again with the same settings to reuse verified picture chunks. Changes to the sound alone do not require new picture chunks. Download the master or watch the 1080p review copy. Approval stays with the creator.
 
 **Variations**
 
@@ -657,19 +667,21 @@ Review each batch on its preview: add comments pinned to a moment, then **Reques
 
 **Tests**
 
-| ID      | Level | Test                                                                                |
-| ------- | ----- | ----------------------------------------------------------------------------------- |
-| F18-T01 | I     | Killing the worker mid-render, then resuming, renders only the missing chunks       |
-| F18-T02 | V     | Output frame count = timeline length; audio and video stream durations equal        |
-| F18-T03 | V     | Chunk joins match independently rendered stills (no dropped or shifted frames)      |
-| F18-T04 | I     | GPU failure on a chunk → that chunk is retried on software GL and the run is logged |
-| F18-T05 | V     | Audio in the final file is sample-identical to the approved mix (0 ms offset)       |
+| ID      | Level | Test                                                                                  |
+| ------- | ----- | ------------------------------------------------------------------------------------- |
+| F18-T01 | I     | Killing the worker mid-render, then resuming, renders only the missing chunks         |
+| F18-T02 | V     | Output frame count = timeline length; audio and video stream durations equal          |
+| F18-T03 | V     | Chunk joins match independently rendered stills (no dropped or shifted frames)        |
+| F18-T04 | I     | GPU failure on a chunk → that chunk is retried on software GL and the run is logged   |
+| F18-T05 | V     | Decoded AAC aligns with the approved mix at zero sample offset in the sampled windows |
 
 ---
 
 ## F19: Automated quality checks (step 8) (P0)
 
 **Purpose:** catch problems before a human watches.
+
+**Built.** The master version includes a quality report. Failed checks need a written override before approval. Select a timed finding to seek the player. The worker tests stream lengths, frame count and dimensions, full decode, loudness, true peak, synchronisation against the mix, chunk boundaries against independent stills, black and frozen spans, layout, word cue bindings, spelling, numbers and offline narration transcription. A skipped transcription or missing dictionary produces a review warning. The audit samples SVG labels every sixth source frame. Drawn lettering, factual context, units and whether motion illustrates the correct word require a human check.
 
 **Checks (each one a pass/warn/fail card with a "jump to frame" link)**
 
@@ -695,6 +707,8 @@ Review each batch on its preview: add comments pinned to a moment, then **Reques
 ## F20: Publishing kit (step 9) (P0)
 
 **Purpose:** everything needed to upload.
+
+**Built.** Approve the master, then select **Prepare publishing kit**. The model chosen for Publishing kit drafts title options, the opening, chapter names, number substitutions and three original illustrations. The description follows The Numb Neuron template. Review titles and covers at phone size, edit the copy, check the workspace spelling suggestions and review the spoken-number map against the captions. Save changes before approval. The audience zone defaults to the worker’s time zone. The suggested 18:00 slot is an editable-zone evening heuristic. Approving the kit enables a local ZIP download. Direct YouTube upload remains a separate P2 feature.
 
 **Variations**
 
@@ -736,26 +750,6 @@ Review each batch on its preview: add comments pinned to a moment, then **Reques
 | F21-T01 | V     | Output is 1080×1920 and ≤ 60 s                                     |
 | F21-T02 | V     | Captions stay inside the Shorts safe area                          |
 | F21-T03 | I     | Batch of 3 renders in parallel within the worker concurrency limit |
-
----
-
-## F22: Retention review (step 10) (P1)
-
-**Purpose:** learn from real viewers.
-
-**Variations**
-
-- Upload a retention-graph screenshot (curve is extracted from the image) or a CSV export.
-- Each drop and spike is mapped to its sentence through the timeline; notes per moment.
-- Lessons are saved to the workspace and passed to future script and hook steps.
-
-**Tests**
-
-| ID      | Level | Test                                                                             |
-| ------- | ----- | -------------------------------------------------------------------------------- |
-| F22-T01 | U     | Curve extraction on fixture screenshots: error < 2 % retention at sampled points |
-| F22-T02 | U     | Time → sentence mapping is exact at sentence boundaries                          |
-| F22-T03 | I     | Saved lessons appear in the next project's script-step prompt                    |
 
 ---
 
@@ -895,6 +889,40 @@ Review each batch on its preview: add comments pinned to a moment, then **Reques
 | F29-T01 | I     | `/ready` fails when Postgres or Redis is down                        |
 | F29-T02 | I     | Request ID appears in the API log, the job record and the worker log |
 | F29-T03 | I     | Admin routes need the admin role                                     |
+
+---
+
+## F30: Standalone animation (P1)
+
+**Built (18 December).** The Animation page in the sidebar makes an animation without a project. The creator writes a script, picks a length (15 s to 2 min in one click, or any whole number of seconds from 5 to 300) and a shape (landscape 16:9 or portrait 9:16), and presses **Generate**. There's no narration, so the script's sentences share the length by word count, with a short breath between them, and each word gets an estimated time. The animator therefore times motion to words with `W`, `L` and `LE` exactly as in step 6, and a voice can be laid over it later. Generation uses the Animation step's model (Claude Code or Codex), kit, reference, sandbox and checks: the type check and layout audit, up to two revision rounds, then a quarter-size preview. **Render** makes the whole clip at 1080p or 4K with the final encoder settings, for download. Generating again takes an optional note on what to change; a changed script, length or shape tells the animator to rework the scenes. One job runs per animation at a time, and Cancel stops it within about 2 s. Jobs lists these runs by the animation's title.
+
+**Purpose:** quick animations from a script alone, at the studio's quality bar, without the full pipeline.
+
+**Tests**
+
+| ID      | Level | Test                                                                                                   |
+| ------- | ----- | ------------------------------------------------------------------------------------------------------ |
+| F30-T01 | U     | Sentences share the length by word count; every word is timed inside its line; one batch covers it all |
+| F30-T02 | I     | A coding agent must be chosen for Animation; one job per animation; edits mark the preview out of date |
+| F30-T03 | I     | Generate writes the scenes and a 540 × 960 preview; a 1080p render is 1080 × 1920 with an audio track  |
+| F30-T04 | E     | Write a script, pick a length and a shape, generate, render in 4K, download, and generate again        |
+
+---
+
+## F31: Standalone text to speech (P1)
+
+**Built (18 December).** The Text to speech page in the sidebar voices text without a project, with the workspace's default voice and pronunciation dictionary (AI providers → Voice). The creator pastes text, chooses a pace (explainer, about 156 words a minute, or Shorts, about 180) and how many takes to make per paragraph (1, 2, 3 or 5), and presses **Generate**. It runs step 3's own narration job, which now takes its lines from either a project's locked script or standalone text. Every paragraph of up to 400 characters gets its takes, which are checked for accuracy, pace and drawl. The best take is kept, failed paragraphs are redone up to three rounds, and the master is built at the narration level with every word aligned. On local Qwen with video-studio's voice pipeline, the native batch runs instead. The page plays the master, lists each sentence with its start time (click to play from there) and any check warnings, and redoes one line on its own. It downloads WAV or MP3. Editing the text marks the audio out of date until it's generated again. One job runs per speech at a time on the `tts` queue, holding the GPU lock, and Cancel stops it within about 2 s.
+
+**Purpose:** narration for anything (an Animation clip, a Short, a voice-over) at the studio's voice quality, without the full pipeline.
+
+**Tests**
+
+| ID      | Level | Test                                                                                                    |
+| ------- | ----- | ------------------------------------------------------------------------------------------------------- |
+| F31-T01 | I     | A saved default voice is required; the dictionary goes with the job; one job per speech                 |
+| F31-T02 | I     | The narration job voices standalone text with takes and checks, then redoes one line, reusing the other |
+| F31-T03 | I     | The master is served as WAV or MP3; edited text marks the audio out of date                             |
+| F31-T04 | E     | Paste text, choose the pace and takes, generate, play from a line, redo a flagged line and download     |
 
 ---
 

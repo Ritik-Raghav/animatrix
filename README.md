@@ -61,6 +61,20 @@ HF_HUB_OFFLINE=1 ~/AI/tts-studio/.venv/bin/python services/pipeline-py/preview_s
 
 The preview server loads Qwen on demand and releases the weights after each preview. The regular TTS Studio launcher holds Qwen in memory, which can leave too little room for the batch on a 6 GB GPU. Full narration can run without a preview server once the default voice is saved.
 
+### Animation and sound
+
+Animation and Sound run on the host worker. Set `ANIMATRIX_CHROME` to an existing headless Chrome so Remotion downloads nothing, and `PIPELINE_PYTHON` to a Python with numpy, SciPy, soundfile and librosa (TTS Studio's). The Sound step's synthesis scripts run in a [bubblewrap](https://github.com/containers/bubblewrap) sandbox (`bwrap`) with no network and only their output folder writable.
+
+The **Animation** page makes an animation from a script and a length, outside a project, with the same animator and checks as step 6; renders are 1080p or 4K. It needs Claude Code or Codex chosen for Animation in AI providers → Step models.
+
+The **Text to speech** page voices pasted text with the default voice (AI providers → Voice), using the Voice step's takes, checks and master; it downloads WAV or MP3.
+
+To bring your video-studio sounds into the library once (licences from its `shared/audio/CREDITS.md`, your own syntheses from its synthesis scripts; anything unattributed is skipped and listed):
+
+```bash
+bun run --cwd apps/worker import:sounds ~/AI/video-studio
+```
+
 ## Scripts
 
 | Command              | What it does                                                                       |
