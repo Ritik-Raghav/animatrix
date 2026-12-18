@@ -58,8 +58,8 @@ export const narrationSchema = z.object({
   overrides: z.record(z.string(), z.string()).optional(),
 });
 export type Narration = z.infer<typeof narrationSchema>;
-export function paragraphs(lines: ScriptLine[]) {
-  const groups: ScriptLine[][] = [];
+export function paragraphs<L extends Pick<ScriptLine, "section" | "text">>(lines: L[]) {
+  const groups: L[][] = [];
   for (const line of lines) {
     const group = groups.at(-1);
     if (

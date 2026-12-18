@@ -7,6 +7,7 @@ export {
   auditSpans,
   bundleWorkspace,
   preview,
+  silentWav,
   stills,
   typecheck,
 } from "./render";

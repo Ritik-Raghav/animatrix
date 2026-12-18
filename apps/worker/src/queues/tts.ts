@@ -1,8 +1,9 @@
 import type { pipelineConfig } from "../config";
 import type { runTool } from "../runners/python";
 import type { Publish } from "../events";
-import { narrationJobSchema } from "@animatrix/shared";
+import { narrationJobSchema, speechJobSchema } from "@animatrix/shared";
 import { runNarration } from "./narration";
+import { runSpeech } from "./speech";
 import { CredentialError, isAiError, ProviderUnavailable, unloadOllamaModels } from "@animatrix/ai";
 import { SecretError, type Keyring } from "@animatrix/ai/secrets";
 import type { Database } from "@animatrix/db";
@@ -127,6 +128,8 @@ export const createTtsProcessor =
     const narration = narrationJobSchema.safeParse(job.data);
     if (narration.success)
       return runNarration(deps, narration.data, signal ?? new AbortController().signal);
+    const speech = speechJobSchema.safeParse(job.data);
+    if (speech.success) return runSpeech(deps, speech.data, signal ?? new AbortController().signal);
     const data = ttsJobDataSchema.parse(job.data);
     const { db } = deps;
     await db.job.update({

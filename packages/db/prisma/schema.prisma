@@ -190,6 +190,8 @@ model Workspace {
   providerCredentials ProviderCredential[]
   stageModelSettings  StageModelSetting[]
   projects            Project[]
+  clips               Clip[]
+  speeches            Speech[]
   topicQueue          TopicQueueItem[]
   assets              Asset[]
   lessons             Lesson[]
@@ -406,6 +408,10 @@ model Job {
   /// Same id as the BullMQ job.
   id             String    @id
   stepId         String?   @db.Uuid
+  /// A standalone animation's job (no project step).
+  clipId         String?   @db.Uuid
+  /// A standalone speech's job (no project step).
+  speechId       String?   @db.Uuid
   queue          QueueName
   kind           String
   state          JobState  @default(queued)
@@ -423,9 +429,13 @@ model Job {
   finishedAt     DateTime?
 
   step         Step?         @relation(fields: [stepId], references: [id], onDelete: SetNull)
+  clip         Clip?         @relation(fields: [clipId], references: [id], onDelete: SetNull)
+  speech       Speech?       @relation(fields: [speechId], references: [id], onDelete: SetNull)
   usageRecords UsageRecord[]
 
   @@index([stepId])
+  @@index([clipId])
+  @@index([speechId])
   @@index([state, queue])
 }
 
@@ -525,4 +535,43 @@ model Notification {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, readAt])
+}
+
+/// An animation made on its own from a script and a length, outside a project.
+model Clip {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  workspaceId String    @db.Uuid
+  title       String
+  script      String
+  seconds     Int
+  /// `explainer` (16:9) or `short` (9:16), as a project's format.
+  format      String    @default("explainer")
+  /// What generations and renders produced: the preview, renders, summary and findings.
+  content     Json      @default("{}")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  jobs      Job[]
+
+  @@index([workspaceId, deletedAt, updatedAt])
+}
+
+/// Text voiced on its own, outside a project, with the same takes and checks as step 3.
+model Speech {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  workspaceId String    @db.Uuid
+  title       String
+  text        String
+  /// The text as lines, the pace and takes, and the narration made from them.
+  content     Json
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  jobs      Job[]
+
+  @@index([workspaceId, deletedAt, updatedAt])
 }

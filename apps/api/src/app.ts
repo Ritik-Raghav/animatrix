@@ -9,6 +9,8 @@ import type { SystemProbes } from "./modules/system/checks";
 import { healthRouter, readinessRouter, systemStatusRouter } from "./modules/system/routes";
 import { aiRouter, type AiRouteDeps } from "./modules/ai/routes";
 import { projectsRouter, type ProjectRouteDeps } from "./modules/projects/routes";
+import { clipsRouter } from "./modules/clips/routes";
+import { speechRouter } from "./modules/speech/routes";
 import { voiceRouter, type VoiceRouteDeps } from "./modules/voice/routes";
 
 export interface AppDeps {
@@ -80,7 +82,14 @@ export function createApp(deps: AppDeps): Express {
   api.use(systemStatusRouter(routeOptions));
   if (deps.ai) api.use(aiRouter({ ...deps.ai, mode: deps.mode }));
   if (deps.voice) api.use(voiceRouter({ ...deps.voice, mode: deps.mode }));
-  if (deps.projects) api.use(projectsRouter({ ...deps.projects, mode: deps.mode }));
+  if (deps.projects) {
+    api.use(projectsRouter({ ...deps.projects, mode: deps.mode }));
+    api.use(clipsRouter({ ...deps.projects, mode: deps.mode }));
+    if (deps.projects.enqueueSpeech)
+      api.use(
+        speechRouter({ ...deps.projects, enqueue: deps.projects.enqueueSpeech, mode: deps.mode }),
+      );
+  }
   app.use(API_PREFIX, api);
 
   app.use(notFound());

@@ -32,6 +32,9 @@ const KIND: Record<string, string> = {
   pull_model: "Model download",
   check_model: "Model check",
   voice_preview: "Voice preview",
+  clip_generate: "Animation",
+  clip_render: "Animation render",
+  speech: "Text to speech",
 };
 const LABEL = Object.fromEntries(STEPS.map((s) => [s.kind, s.label]));
 const QUEUE: Record<JobListItem["queue"], string> = {
@@ -126,11 +129,31 @@ export function JobList() {
                       >
                         {job.project.title}
                       </Link>
+                    ) : job.speech ? (
+                      <Link
+                        to="/speech/$speechId"
+                        params={{ speechId: job.speech.id }}
+                        className="font-medium text-text underline-offset-4 hover:underline"
+                      >
+                        {job.speech.title}
+                      </Link>
+                    ) : job.clip ? (
+                      <Link
+                        to="/animation/$clipId"
+                        params={{ clipId: job.clip.id }}
+                        className="font-medium text-text underline-offset-4 hover:underline"
+                      >
+                        {job.clip.title}
+                      </Link>
                     ) : (
                       <span className="font-medium">{KIND[job.kind] ?? job.kind}</span>
                     )}
                     <span className="block text-text-2">
-                      {job.step ? LABEL[job.step] : QUEUE[job.queue]}
+                      {job.step
+                        ? LABEL[job.step]
+                        : job.clip || job.speech
+                          ? KIND[job.kind]
+                          : QUEUE[job.queue]}
                     </span>
                     {job.state === "running" && (
                       <span className="mt-0.5 block tabular-nums text-text">

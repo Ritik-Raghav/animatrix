@@ -32,6 +32,7 @@ import { UnrecoverableError, type Job } from "bullmq";
 import type { Logger } from "pino";
 import { checkInstalledModel, pullModel } from "./local";
 import { runStep, type StepRunDeps } from "./steps";
+import { runClip } from "./clip";
 
 export interface LlmProcessorDeps extends CredentialDeps {
   db: Database;
@@ -179,6 +180,8 @@ export const createLlmProcessor =
     const data = llmJobDataSchema.parse(job.data);
     if (data.kind === "step_run")
       return runStep(deps, data, signal ?? new AbortController().signal);
+    if (data.kind === "clip_generate" || data.kind === "clip_render")
+      return runClip(deps, data, signal ?? new AbortController().signal);
     if (data.kind === "pull_model" || data.kind === "check_model") {
       try {
         await (data.kind === "pull_model"

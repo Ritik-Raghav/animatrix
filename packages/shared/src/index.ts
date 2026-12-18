@@ -18,3 +18,5 @@ export * from "./publish";
 export * from "./animation";
 export * from "./sound";
 export * from "./styleframes";
+export * from "./clip";
+export * from "./speech";

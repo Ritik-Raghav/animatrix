@@ -201,13 +201,19 @@ export const jobListItemSchema = z.object({
   finishedAt: z.iso.datetime().nullable(),
   project: z.object({ id: z.uuid(), title: z.string() }).nullable(),
   step: z.enum(STEP_KINDS).nullable(),
+  /** A standalone animation's job: the clip it belongs to. */
+  clip: z.object({ id: z.uuid(), title: z.string() }).nullable().default(null),
+  /** A standalone speech's job: the speech it belongs to. */
+  speech: z.object({ id: z.uuid(), title: z.string() }).nullable().default(null),
 });
 export type JobListItem = z.infer<typeof jobListItemSchema>;
 
 /** One server-sent event. The web app turns each into a cache refresh. */
 export const studioEventSchema = z.object({
-  type: z.enum(["job", "step", "project", "queue"]),
+  type: z.enum(["job", "step", "project", "queue", "clip", "speech"]),
   projectId: z.uuid().optional(),
+  clipId: z.uuid().optional(),
+  speechId: z.uuid().optional(),
   jobId: z.string().optional(),
   step: z.enum(STEP_KINDS).optional(),
   state: z.string().optional(),

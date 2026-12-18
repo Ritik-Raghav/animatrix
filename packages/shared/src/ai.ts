@@ -398,6 +398,20 @@ export const llmJobDataSchema = z.discriminatedUnion("kind", [
     provider: z.enum(LOCAL_PROVIDERS),
     model: z.string(),
   }),
+  /** Animation on its own: write the scenes and a preview, or render them in full. */
+  z.object({
+    kind: z.literal("clip_generate"),
+    ...jobIds,
+    clipId: z.uuid(),
+    note: z.string().max(2000).optional(),
+    allowCli: z.literal(true).optional(),
+  }),
+  z.object({
+    kind: z.literal("clip_render"),
+    ...jobIds,
+    clipId: z.uuid(),
+    quality: z.enum(["1080p", "4k"]),
+  }),
   /** A pipeline step inside a project (M3). */
   z.object({
     kind: z.literal("step_run"),

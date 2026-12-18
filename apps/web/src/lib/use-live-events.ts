@@ -1,4 +1,9 @@
-import { studioEventSchema, type ProjectView } from "@animatrix/shared";
+import {
+  studioEventSchema,
+  type ClipView,
+  type ProjectView,
+  type SpeechView,
+} from "@animatrix/shared";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
@@ -23,7 +28,47 @@ export function useLiveEvents() {
       }
       const event = studioEventSchema.safeParse(data);
       if (!event.success) return;
-      const { projectId, step, state, progress, phase } = event.data;
+      const { projectId, clipId, speechId, step, state, progress, phase } = event.data;
+      // A standalone speech: the same, for the Text to speech pages.
+      if (speechId) {
+        const key = ["speech", speechId];
+        if (state === "running" && progress !== undefined) {
+          let found = false;
+          client.setQueryData<SpeechView>(key, (speech) => {
+            if (!speech?.job || speech.job.id !== event.data.jobId) return speech;
+            found = true;
+            return {
+              ...speech,
+              job: { ...speech.job, state: "running", progress, phase: phase ?? speech.job.phase },
+            };
+          });
+          if (found) return;
+        }
+        void client.invalidateQueries({ queryKey: key });
+        void client.invalidateQueries({ queryKey: ["speech"], exact: true });
+        void client.invalidateQueries({ queryKey: ["jobs"] });
+        return;
+      }
+      // A standalone animation: move its bar in place, refresh it when its job changes state.
+      if (clipId) {
+        const key = ["clips", clipId];
+        if (state === "running" && progress !== undefined) {
+          let found = false;
+          client.setQueryData<ClipView>(key, (clip) => {
+            if (!clip?.job || clip.job.id !== event.data.jobId) return clip;
+            found = true;
+            return {
+              ...clip,
+              job: { ...clip.job, state: "running", progress, phase: phase ?? clip.job.phase },
+            };
+          });
+          if (found) return;
+        }
+        void client.invalidateQueries({ queryKey: key });
+        void client.invalidateQueries({ queryKey: ["clips"], exact: true });
+        void client.invalidateQueries({ queryKey: ["jobs"] });
+        return;
+      }
       // A progress tick moves the bar in place rather than reloading the whole project.
       if (projectId && step && state === "running" && progress !== undefined) {
         let found = false;

@@ -1,8 +1,10 @@
 import type { LucideIcon } from "lucide-react";
 import {
   Activity,
+  AudioLines,
   Clapperboard,
   Cpu,
+  Film,
   House,
   Library,
   ListOrdered,
@@ -11,7 +13,17 @@ import {
 } from "lucide-react";
 
 export interface NavItem {
-  to: "/" | "/projects" | "/queue" | "/assets" | "/jobs" | "/providers" | "/brand" | "/settings";
+  to:
+    | "/"
+    | "/projects"
+    | "/animation"
+    | "/speech"
+    | "/queue"
+    | "/assets"
+    | "/jobs"
+    | "/providers"
+    | "/brand"
+    | "/settings";
   label: string;
   icon: LucideIcon;
   /** Extra words the command palette matches on. */
@@ -23,6 +35,18 @@ export const NAV_GROUPS: NavItem[][] = [
   [
     { to: "/", label: "Home", icon: House, keywords: ["dashboard", "start", "overview"] },
     { to: "/projects", label: "Projects", icon: Clapperboard, keywords: ["videos"] },
+    {
+      to: "/animation",
+      label: "Animation",
+      icon: Film,
+      keywords: ["animate", "remotion", "clip", "generate", "render"],
+    },
+    {
+      to: "/speech",
+      label: "Text to speech",
+      icon: AudioLines,
+      keywords: ["tts", "voice", "narration", "read aloud", "audio"],
+    },
     { to: "/queue", label: "Topic queue", icon: ListOrdered, keywords: ["ideas", "pitches"] },
     {
       to: "/assets",

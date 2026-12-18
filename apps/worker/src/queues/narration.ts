@@ -32,22 +32,26 @@ export function register(takes: TakeQc[]) {
     tiltDb: median(voiced.map((t) => t.effort.tiltDb)),
   };
 }
-export async function produce(
+/** What a narration is made from: the lines to voice, where its files go, and the last build. */
+export interface NarrationSource {
+  /** Storage folder, ending in "/": takes, recordings and builds go under it. */
+  root: string;
+  /** The script version (or standalone text) the lines come from. */
+  scriptId: string;
+  lines: { id: string; text: string; section: string }[];
+  format: "explainer" | "short";
+  /** The narration a redo or a pick starts from. */
+  old?: Narration | undefined;
+}
+
+/** A project's locked script and its current narration (step 3). */
+export async function projectSource(
   deps: TtsProcessorDeps,
   job: NarrationJob,
-  signal: AbortSignal,
-  progress: (n: number, phase?: string) => Promise<void>,
-): Promise<Narration> {
-  const { request, voice, pronunciations, projectId } = job;
-  if (!deps.pipeline) throw new Error("Missing Python config");
-  const store = new LocalStorage(deps.pipeline.dataDir);
-  const options = { ...deps.pipeline, signal, timeoutMs: 6 * 60 * 60_000 };
-  const tool = deps.tool ?? runTool;
-  const root = "voice/" + projectId + "/";
-  const path = (id: string) => store.path(root + "takes/" + id + ".wav");
+): Promise<NarrationSource> {
   const steps = await deps.db.step.findMany({
     where: {
-      projectId,
+      projectId: job.projectId,
       project: { workspaceId: job.workspaceId },
       kind: { in: ["script", "voice"] },
     },
@@ -59,13 +63,36 @@ export async function produce(
   const script = steps.find((s) => s.kind === "script" && s.state === "locked")?.artefacts[0]
     ?.currentVersion;
   if (!script) throw new Error("Missing locked script");
-  const { lines } = scriptContentSchema.parse(script.content);
   const old =
-    request.mode === "generate" || request.mode === "recording"
+    job.request.mode === "generate" || job.request.mode === "recording"
       ? undefined
       : narrationSchema.parse(
           steps.find((s) => s.id === job.stepId)?.artefacts[0]?.currentVersion?.content,
         );
+  return {
+    root: "voice/" + job.projectId + "/",
+    scriptId: script.id,
+    lines: scriptContentSchema.parse(script.content).lines,
+    format: projectBriefSchema.safeParse(steps[0]?.project.brief).data?.format ?? "explainer",
+    old,
+  };
+}
+
+export async function produce(
+  deps: TtsProcessorDeps,
+  job: Pick<NarrationJob, "request" | "voice" | "pronunciations" | "jobId" | "workspaceId">,
+  source: NarrationSource,
+  signal: AbortSignal,
+  progress: (n: number, phase?: string) => Promise<void>,
+): Promise<Narration> {
+  const { request, voice, pronunciations } = job;
+  if (!deps.pipeline) throw new Error("Missing Python config");
+  const store = new LocalStorage(deps.pipeline.dataDir);
+  const options = { ...deps.pipeline, signal, timeoutMs: 6 * 60 * 60_000 };
+  const tool = deps.tool ?? runTool;
+  const { root, lines, old, format } = source;
+  const script = { id: source.scriptId };
+  const path = (id: string) => store.path(root + "takes/" + id + ".wav");
   if (old && old.scriptId !== script.id) throw new Error("The script changed");
   const tracks: Track[] = old
     ? structuredClone(old.tracks)
@@ -91,8 +118,7 @@ export async function produce(
         takes,
         device: "auto",
         hardWords: [],
-        targetWps:
-          projectBriefSchema.safeParse(steps[0]?.project.brief).data?.format === "short" ? 3 : 2.6,
+        targetWps: format === "short" ? 3 : 2.6,
       },
       {
         ...options,
@@ -158,8 +184,6 @@ export async function produce(
         baseUrl: deps.ollamaUrl,
         ...(deps.fetch ? { fetch: deps.fetch } : {}),
       });
-    const format =
-      projectBriefSchema.safeParse(steps[0]?.project.brief).data?.format ?? "explainer";
     if (voice.provider === "qwenLocal" && deps.pipeline.voice2) {
       const result = await tool(
         "video_studio",
@@ -401,9 +425,12 @@ export async function runNarration(
   }
   try {
     await progress(0, "Waiting for the graphics card");
-    const audio = await withGpuLock(deps.redis, jobId, () => produce(deps, data, stop, progress), {
-      signal: stop,
-    });
+    const audio = await withGpuLock(
+      deps.redis,
+      jobId,
+      async () => produce(deps, data, await projectSource(deps, data), stop, progress),
+      { signal: stop },
+    );
     await db.$transaction(async (tx) => {
       const saved = await tx.job.updateMany({
         where: { id: jobId, state: "running" },

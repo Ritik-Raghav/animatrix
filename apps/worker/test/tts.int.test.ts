@@ -2,7 +2,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runTool } from "../src/runners/python";
-import { narrationSchema, type NarrationJob } from "@animatrix/shared";
+import {
+  narrationSchema,
+  speechContentSchema,
+  speechLines,
+  type NarrationJob,
+  type SpeechJob,
+} from "@animatrix/shared";
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -68,7 +74,7 @@ describe("voice previews on the tts queue (F05-T02)", () => {
   let redisContainer: StartedTestContainer;
   let db: Database;
   let worker: RunningWorker;
-  let queue: Queue<TtsJobData | NarrationJob>;
+  let queue: Queue<TtsJobData | NarrationJob | SpeechJob>;
   let dataDir: string;
   let native = false;
   let nativeResult: ReturnType<typeof narrationSchema.parse> | undefined;
@@ -360,5 +366,56 @@ describe("voice previews on the tts queue (F05-T02)", () => {
     await waiting;
     expect(order).toEqual(["render-1 done", "tts-2"]);
     expect(await connection.get(GPU_LOCK_KEY)).toBeNull();
+  });
+
+  it("Text to speech: voices standalone text with takes and checks, then redoes one line", async () => {
+    const before = counts.length;
+    const text = "Light is fast. It still takes time.";
+    const lines = speechLines(text, randomUUID);
+    const speech = await db.speech.create({
+      data: {
+        workspaceId: WORKSPACE,
+        title: "Light is fast",
+        text,
+        content: { textId: randomUUID(), lines, pace: "short", takes: 2, narration: null },
+      },
+    });
+    async function run(request: SpeechJob["request"]) {
+      const jobId = randomUUID();
+      await db.job.create({ data: { id: jobId, speechId: speech.id, kind: "speech", queue: "tts" } }); // prettier-ignore
+      const job = await queue.add(
+        "speech",
+        {
+          kind: "speech",
+          jobId,
+          workspaceId: WORKSPACE,
+          speechId: speech.id,
+          request,
+          voice: {
+            providerId,
+            provider: "qwenLocal",
+            voiceId: "aiden",
+            voiceName: "Aiden",
+            settings: { speed: 1, style: "", seed: 7000 },
+          },
+          pronunciations: [],
+        },
+        { jobId },
+      );
+      await job.waitUntilFinished(events, 10000);
+      expect((await db.job.findUniqueOrThrow({ where: { id: jobId } })).state).toBe("succeeded");
+      const row = await db.speech.findUniqueOrThrow({ where: { id: speech.id } });
+      return speechContentSchema.parse(row.content).narration!;
+    }
+    const audio = await run({ mode: "generate", takes: 2 });
+    // Both sentences fit one paragraph: one track, two takes, the cleaner one kept.
+    expect(audio.tracks).toHaveLength(1);
+    expect(audio.tracks[0]!.lineIds).toEqual(lines.map((l) => l.id));
+    expect(audio.voice).toMatchObject({ voiceName: "Aiden" });
+    expect(audio.lines.map((l) => l.id)).toEqual(lines.map((l) => l.id));
+    const redone = await run({ mode: "redo", lineId: lines[1]!.id, takes: 2 });
+    expect(redone.tracks.at(-1)).toMatchObject({ replacement: true, lineIds: [lines[1]!.id] });
+    expect(counts.slice(before)).toEqual([2, 2]);
+    expect(reused.at(-1)).toBe(1);
   });
 });

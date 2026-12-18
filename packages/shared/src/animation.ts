@@ -141,7 +141,7 @@ export function animationBatches(clock: VideoClock, format: "explainer" | "short
 
 // ─── The step's artefact ─────────────────────────────────────────────────────
 
-const issueSchema = z.object({
+export const issueSchema = z.object({
   from: z.int().nonnegative(),
   to: z.int().nonnegative(),
   issue: z.string().max(300),

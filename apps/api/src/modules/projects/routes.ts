@@ -3,7 +3,12 @@ import { writeTiming } from "./timing";
 import { saveRecording } from "./recording";
 import { narrationJob, reviewAudio, source } from "./narration";
 import type { LocalStorage } from "@animatrix/shared/storage";
-import { narrationSchema, type NarrationJob, type NarrationRequest } from "@animatrix/shared";
+import {
+  narrationSchema,
+  type NarrationJob,
+  type NarrationRequest,
+  type SpeechJob,
+} from "@animatrix/shared";
 import { createHash, randomUUID } from "node:crypto";
 import type { Database, Prisma } from "@animatrix/db";
 import {
@@ -74,6 +79,8 @@ export interface ProjectRouteDeps {
   mode: "full" | "demo";
   enqueue: EnqueueLlmJob;
   enqueueVoice?: (job: NarrationJob) => Promise<void>;
+  /** Text to speech outside a project (the `tts` queue). */
+  enqueueSpeech?: (job: SpeechJob) => Promise<void>;
   storage?: LocalStorage;
   events: EventBus;
   /** How often the SSE stream sends a keep-alive comment. */
@@ -1206,7 +1213,11 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
       where: query.state ? { state: query.state } : {},
       orderBy: { createdAt: "desc" },
       take: query.limit,
-      include: { step: { include: { project: { select: { id: true, title: true } } } } },
+      include: {
+        step: { include: { project: { select: { id: true, title: true } } } },
+        clip: { select: { id: true, title: true } },
+        speech: { select: { id: true, title: true } },
+      },
     });
     const jobs: JobListItem[] = rows.map((j) => {
       const error = jobErrorSchema.safeParse(j.error);
@@ -1223,6 +1234,8 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
         finishedAt: j.finishedAt?.toISOString() ?? null,
         project: j.step ? { id: j.step.project.id, title: j.step.project.title } : null,
         step: j.step?.kind ?? null,
+        clip: j.clip ? { id: j.clip.id, title: j.clip.title } : null,
+        speech: j.speech ? { id: j.speech.id, title: j.speech.title } : null,
       };
     });
     res.set("Cache-Control", "no-store").json({ jobs });

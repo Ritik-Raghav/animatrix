@@ -1,6 +1,6 @@
 import { LocalStorage } from "@animatrix/shared/storage";
 import { dataDir } from "@animatrix/shared/env";
-import type { NarrationJob } from "@animatrix/shared";
+import type { NarrationJob, SpeechJob } from "@animatrix/shared";
 import { keyringFromEnv } from "@animatrix/ai/secrets";
 import { createPrismaClient } from "@animatrix/db";
 import { QUEUE_PREFIX, type LlmJobData, type TtsJobData } from "@animatrix/shared";
@@ -42,7 +42,7 @@ const renderQueue = new Queue<LlmJobData>("render", {
   prefix: QUEUE_PREFIX,
 });
 renderQueue.on("error", (err) => logger.warn({ err: err.message }, "render queue error"));
-const ttsQueue = new Queue<TtsJobData | NarrationJob>("tts", {
+const ttsQueue = new Queue<TtsJobData | NarrationJob | SpeechJob>("tts", {
   connection: new Redis(env.REDIS_URL, { maxRetriesPerRequest: null }),
   prefix: QUEUE_PREFIX,
 });
@@ -56,7 +56,11 @@ if (env.ANIMATRIX_MODE === "full") {
 
 const enqueueLlm = async (data: LlmJobData) => {
   // One attempt: the fallback chain inside the job does the retrying (F04-T07).
-  await (data.kind === "step_run" && data.step === "render" ? renderQueue : llmQueue).add(data.kind, data, {
+  await (
+    (data.kind === "step_run" && data.step === "render") || data.kind === "clip_render"
+      ? renderQueue
+      : llmQueue
+  ).add(data.kind, data, {
     jobId: data.jobId,
     attempts: 1,
     removeOnComplete: { age: 24 * 3600 },
@@ -84,6 +88,14 @@ const app = createApp({
     db,
     storage: new LocalStorage(dataDir(env)),
     enqueueVoice: async (data) => {
+      await ttsQueue.add(data.kind, data, {
+        jobId: data.jobId,
+        attempts: 1,
+        removeOnComplete: true,
+        removeOnFail: { age: 604800 },
+      });
+    },
+    enqueueSpeech: async (data) => {
       await ttsQueue.add(data.kind, data, {
         jobId: data.jobId,
         attempts: 1,

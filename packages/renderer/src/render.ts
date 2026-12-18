@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
-import { mkdir, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 import { bundle } from "@remotion/bundler";
 import {
@@ -223,7 +223,7 @@ export async function preview(
   startF: number,
   endF: number,
   output: string,
-  options: RenderOptions = {},
+  options: RenderOptions & { scale?: number; crf?: number } = {},
 ) {
   const composition = await selectComposition({
     serveUrl,
@@ -237,8 +237,8 @@ export async function preview(
       codec: "h264",
       outputLocation: output,
       frameRange: [startF, Math.min(endF, composition.durationInFrames - 1)],
-      scale: 0.25,
-      crf: studioProfile.previewCrf,
+      scale: options.scale ?? 0.25,
+      crf: options.crf ?? studioProfile.previewCrf,
       audioCodec: "aac",
       audioBitrate: studioProfile.audio.bitrate,
       overwrite: true,
@@ -250,4 +250,25 @@ export async function preview(
     }),
   );
   return output;
+}
+
+/** A silent 16-bit mono WAV, the audio track of a clip that has no narration yet. */
+export async function silentWav(path: string, seconds: number, rate = 8000) {
+  const bytes = Math.ceil(seconds * rate) * 2;
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0);
+  header.writeUInt32LE(36 + bytes, 4);
+  header.write("WAVEfmt ", 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(rate, 24);
+  header.writeUInt32LE(rate * 2, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write("data", 36);
+  header.writeUInt32LE(bytes, 40);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, Buffer.concat([header, Buffer.alloc(bytes)]));
+  return path;
 }
