@@ -193,7 +193,7 @@ export function currentStep(steps: readonly Pick<StepSnapshot, "kind" | "state">
   const ordered = [...steps].sort(
     (a, b) => STEP_KINDS.indexOf(a.kind) - STEP_KINDS.indexOf(b.kind),
   );
-  return ordered.find((s) => !DONE.includes(s.state))?.kind ?? "retention";
+  return ordered.find((s) => !DONE.includes(s.state))?.kind ?? "publish";
 }
 
 /** The states every step starts in: the first is ready, the rest wait for it. */

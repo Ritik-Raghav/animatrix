@@ -27,7 +27,7 @@ const GROUPS: { title: string; steps: StepKind[] }[] = [
     title: "Production",
     steps: ["voice", "timeline", "styleframes", "scenes", "sound", "render"],
   },
-  { title: "Publishing", steps: ["publish", "retention"] },
+  { title: "Publishing", steps: ["publish"] },
 ];
 const DEF = Object.fromEntries(STEPS.map((s) => [s.kind, s])) as Record<
   StepKind,

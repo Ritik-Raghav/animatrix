@@ -45,7 +45,7 @@ describe("Home", () => {
     const reel = await screen.findByRole("region", { name: "In production" });
     const frames = within(reel).getAllByRole("article");
     expect(frames).toHaveLength(4);
-    expect(frames[0]).toHaveTextContent("Waiting for you: SoundStep 10 of 13");
+    expect(frames[0]).toHaveTextContent("Waiting for you: SoundStep 10 of 12");
   });
 
   it("keeps Home to the composer and three short lists", async () => {

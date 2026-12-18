@@ -11,7 +11,7 @@ import { QUEUE_NAMES, STEP_KINDS, STEP_STATES } from "./pipeline";
 
 /*
  * Projects, steps, artefact versions and the topic queue (F06, F07, F08, M3a). One project is
- * one video; its 13 steps move through the state machine in `step-machine.ts`.
+ * one video; its 12 steps move through the state machine in `step-machine.ts`.
  */
 
 export const VIDEO_FORMATS = ["explainer", "short"] as const;

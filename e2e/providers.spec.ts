@@ -18,7 +18,6 @@ const RECOMMENDED = {
   sound: "recommended",
   render: "recommended",
   publish: "recommended",
-  retention: "recommended",
 };
 const PITCH = {
   title: "Why the Night Sky Is Dark",
@@ -51,7 +50,6 @@ async function stubApi(page: Page, state: State) {
         "sound",
         "render",
         "publish",
-        "retention",
       ].map((s) => [s, state.stages[s] ?? []]),
     );
 
@@ -160,7 +158,6 @@ async function stubApi(page: Page, state: State) {
                 scenes: "weak",
                 sound: "weak",
                 render: "weak",
-                retention: "weak",
               },
             },
           ],
@@ -249,11 +246,11 @@ test("F04-T11: add a key, choose a model per step and draft a pitch", async ({ p
   await expect(page.getByText("sk-ant-api03-e2e-1234")).toHaveCount(0);
 
   const steps = page.getByRole("tab", { name: /Step models/ });
-  await expect(steps).toContainText("0 of 11 set");
+  await expect(steps).toContainText("0 of 10 set");
   await steps.click();
   await expect(page.getByText("No step has a model yet.")).toBeVisible();
   await page.getByRole("button", { name: "Use Claude Opus 5.5 for empty steps" }).click();
-  await expect(steps).toContainText("All 11 set");
+  await expect(steps).toContainText("All 10 set");
   const table = page.getByRole("table", { name: "Model for each step" });
   await expect(table.getByRole("combobox", { name: "Script model" })).toHaveValue(
     /claude-opus-5-5$/,

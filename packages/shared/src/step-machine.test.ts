@@ -147,7 +147,7 @@ describe("where a project stands", () => {
   it("starts with pitches ready and everything else waiting", () => {
     const states = initialStates();
     expect(states.pitches).toBe("ready");
-    expect(Object.values(states).filter((s) => s === "blocked")).toHaveLength(12);
+    expect(Object.values(states).filter((s) => s === "blocked")).toHaveLength(11);
   });
 
   it("is on the first step that isn't approved", () => {

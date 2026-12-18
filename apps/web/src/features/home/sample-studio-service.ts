@@ -48,9 +48,9 @@ export const SAMPLE_OVERVIEW: StudioOverview = {
     {
       id: "38-minute-tunnel",
       title: "The 38-Minute Tunnel",
-      step: "retention",
+      step: "publish",
       status: "published",
-      statusText: "Published; retention review due",
+      statusText: "Published on YouTube",
       runtime: "10:46",
       artwork: "tunnel",
       updatedAt: "2026-11-28",

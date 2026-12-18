@@ -10,7 +10,7 @@ export interface PitchesPromptInput {
   format: "explainer" | "short";
   count: number;
   template?: SamplePitchBody["template"];
-  /** Workspace house rules and lessons (F22-T03); empty until workspaces have profiles. */
+  /** Workspace house rules and lessons; empty until workspaces have profiles. */
   houseRules?: string[];
 }
 

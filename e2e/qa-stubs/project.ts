@@ -19,7 +19,6 @@ const STEP_KINDS = [
   "sound",
   "render",
   "publish",
-  "retention",
 ];
 
 export const PITCHES = [

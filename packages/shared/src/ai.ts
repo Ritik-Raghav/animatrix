@@ -39,7 +39,6 @@ export const AI_STAGES = [
   "sound",
   "render",
   "publish",
-  "retention",
 ] as const;
 export type AiStage = (typeof AI_STAGES)[number];
 
@@ -51,7 +50,6 @@ export const DEMANDING_STAGES: readonly AiStage[] = [
   "scenes",
   "sound",
   "render",
-  "retention",
 ];
 
 /** Existing projects used Script for boards. Only inherit when the entire chain is unset. */

@@ -555,7 +555,7 @@ describe("projects, steps and the topic queue against real Postgres (M3a)", () =
       currentStep: "pitches",
       brief: { topic: "Why the Sun shines", hook: "", format: "explainer" },
     });
-    expect(p.steps).toHaveLength(13);
+    expect(p.steps).toHaveLength(12);
     expect(step(p, "pitches")).toMatchObject({ state: "ready", runnable: true, current: null });
     expect(step(p, "research")).toMatchObject({ state: "blocked", runnable: true });
     const again = await create(server, { topic: "Why the Sun shines" });

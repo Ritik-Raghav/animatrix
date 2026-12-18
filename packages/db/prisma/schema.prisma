@@ -42,7 +42,6 @@ enum StepKind {
   sound
   render
   publish
-  retention
 }
 
 enum StepState {
@@ -84,7 +83,6 @@ enum ArtefactKind {
   render
   qc_report
   publish_kit
-  retention
 }
 
 enum VersionAuthor {
@@ -119,7 +117,6 @@ enum AssetKind {
 }
 
 enum LessonSource {
-  retention
   user
 }
 

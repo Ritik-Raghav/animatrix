@@ -17,7 +17,6 @@ export const STEP_KINDS = [
   "sound",
   "render",
   "publish",
-  "retention",
 ] as const;
 export type StepKind = (typeof STEP_KINDS)[number];
 
@@ -116,13 +115,6 @@ export const STEPS: readonly StepDefinition[] = [
     label: "Publishing kit",
     summary: "Titles, chapters, captions, thumbnails",
     checkpoint: "pick",
-  },
-  {
-    kind: "retention",
-    number: "10",
-    label: "Retention review",
-    summary: "Learn from real viewers",
-    checkpoint: "none",
   },
 ];
 

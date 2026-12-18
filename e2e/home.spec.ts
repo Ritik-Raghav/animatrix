@@ -245,7 +245,7 @@ test("F28-T02: browse the reel, compare previews and return from a review", asyn
   await page.goto("/");
   const reel = page.getByRole("region", { name: "In production" });
   const frames = reel.getByRole("article");
-  await expect(frames.first()).toContainText("Step 10 of 13");
+  await expect(frames.first()).toContainText("Step 10 of 12");
   if (isMobile) {
     // Wait for initial route scroll restoration before testing horizontal reel navigation.
     await page.waitForLoadState("networkidle");
@@ -268,7 +268,7 @@ test("F28-T02: browse the reel, compare previews and return from a review", asyn
   );
   await page.keyboard.press("ArrowRight");
   await expect(dialog).toHaveAccessibleName("Light Never Ages");
-  await expect(dialog).toContainText("Step 12 of 13");
+  await expect(dialog).toContainText("Step 12 of 12");
   await dialog.getByRole("button", { name: "Pick a title and a thumbnail" }).click();
   await dialog.getByRole("button", { name: "Back to preview" }).click();
   await expect(dialog).toBeFocused();
@@ -279,7 +279,7 @@ test("F28-T02: browse the reel, compare previews and return from a review", asyn
     "aria-disabled",
     "true",
   );
-  await expect(dialog).toContainText("Step 13 of 13");
+  await expect(dialog).toContainText("Step 12 of 12");
   await page.keyboard.press("ArrowLeft");
   await expect(dialog).toHaveAccessibleName("The Middle of Everything");
   await page.keyboard.press("Escape");
