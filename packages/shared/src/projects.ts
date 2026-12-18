@@ -1,4 +1,7 @@
+import { publishingSchema } from "./publish";
 import { animationSchema } from "./animation";
+import { renderSchema, renderPresetSchema } from "./render";
+import { soundSchema } from "./sound";
 import { styleFramesSchema } from "./styleframes";
 import { narrationRequestSchema } from "./narration";
 import { scriptContentSchema, reasonsSchema } from "./script";
@@ -37,6 +40,9 @@ export const STEP_CONTENT = {
   script: scriptContentSchema,
   styleframes: styleFramesSchema,
   scenes: animationSchema,
+  sound: soundSchema,
+  render: renderSchema,
+  publish: publishingSchema,
 } as const;
 
 export const versionViewSchema = z.object({
@@ -115,6 +121,7 @@ export const updateProjectBodySchema = z
 
 const versioned = z.object({ version: z.number().int().min(0) });
 export const runStepBodySchema = versioned.extend({
+  preset: renderPresetSchema.optional(),
   narration: narrationRequestSchema.optional(),
   note: z.string().trim().max(1000).optional(),
   research: researchInputSchema.optional(),

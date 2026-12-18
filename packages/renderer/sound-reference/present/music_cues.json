@@ -1,0 +1,220 @@
+{
+ "_doc": "Music regions for You've Never Seen the Present (schema: tools/mix.py music_stem). Tracks: Pixabay Content License, all checked NOT Content ID registered and NOT AI-generated (2026-12-04), no vocals (tools/music_vocals.py). Section times from tools/music_map.py (sound/music_map.json). sync: that moment of the track lands on the cue. Dropouts: the live tests. Demos 4 and 7 have no region at all.",
+ "duck_db": 7,
+ "ceiling_db": 18,
+ "regions": [
+  {
+   "file": "1-mysterious-night.mp3",
+   "from": "s01",
+   "to": "sting",
+   "lvl": -18,
+   "offset": -0.8,
+   "end_offset": 0.4,
+   "fade_in": 1.0,
+   "fade_out": 1.0,
+   "why": "BusinessStar 'Mysterious Night': the lamplit room at night and the slow-motion toss; out into the title card"
+  },
+  {
+   "file": "2-arpeggiator-space-journeys.mp3",
+   "from": "s05",
+   "to": "s10:end",
+   "lvl": -18,
+   "offset": -0.4,
+   "end_offset": 0.8,
+   "fade_in": 1.2,
+   "fade_out": 1.5,
+   "why": "ValentinaLópezz 'Emotional Cinematic Arpeggiator for Space Journeys': light racing in; its build (13 s) arrives as the picture turns into signals"
+  },
+  {
+   "file": "3-place-of-calm-and-wonder.mp3",
+   "from": "s11",
+   "to": "s20:end",
+   "lvl": -19,
+   "offset": -0.6,
+   "end_offset": 0.6,
+   "fade_in": 1.2,
+   "fade_out": 1.2,
+   "why": "UniqueCreativeAudio 'Place of Calm and Wonder': the street, the garden and the gorilla; out under the two tests"
+  },
+  {
+   "file": "4-time-is-ticking.mp3",
+   "from": "s21",
+   "to": "s33",
+   "lvl": -20,
+   "offset": -0.5,
+   "end_offset": 0.3,
+   "fade_in": 1.0,
+   "fade_out": 0.8,
+   "why": "ChaoticWinds 'Time is Ticking': eye jumps, tally marks, the clock; out for the fading test"
+  },
+  {
+   "file": "5-dark-mysterious-soundscape.mp3",
+   "from": "s36",
+   "to": "s44:end",
+   "lvl": -18,
+   "offset": -0.3,
+   "end_offset": 0.6,
+   "fade_in": 1.5,
+   "fade_out": 1.2,
+   "why": "Universfield 'Dark Mysterious Soundscape': the hole, the retina's wiring, the ten moons; its fuller section (53.8 s) arrives with the film strip"
+  },
+  {
+   "file": "6-misty-yellow-sun.mp3",
+   "from": "s45",
+   "to": "s50:end",
+   "lvl": -18,
+   "offset": -0.4,
+   "end_offset": 0.5,
+   "fade_in": 1.2,
+   "fade_out": 1.0,
+   "why": "drmseq 'Misty Yellow Sun': signals racing to the back of the head, the old light of the Moon and the Sun"
+  },
+  {
+   "file": "7-industrial-percussion.mp3",
+   "from": "s52",
+   "to": "s56:end",
+   "lvl": -19,
+   "offset": -0.3,
+   "end_offset": 0.5,
+   "fade_in": 1.0,
+   "fade_out": 0.8,
+   "why": "StudioKolomna 'Industrial Percussion': the field, the race, the sweet spot, fireworks and thunder (starts after the live clap)"
+  },
+  {
+   "file": "7-industrial-percussion.mp3",
+   "from": "s58",
+   "to": "s59:end",
+   "lvl": -20,
+   "offset": -0.2,
+   "end_offset": 0.4,
+   "fade_in": 0.8,
+   "fade_out": 1.0,
+   "in": 40.0,
+   "why": "the same, after the TV test"
+  },
+  {
+   "file": "8-anomaly.mp3",
+   "from": "s60",
+   "to": "s71:end",
+   "lvl": -19,
+   "offset": -0.5,
+   "end_offset": 0.4,
+   "fade_in": 1.2,
+   "fade_out": 1.0,
+   "why": "Lilliben 'Anomaly – Uncanny Soundscapes': the brain editing what already happened; out under the two tests"
+  },
+  {
+   "file": "9-stomptrooper.mp3",
+   "from": "s72",
+   "to": "s80:end",
+   "lvl": -19,
+   "offset": -0.3,
+   "end_offset": 0.4,
+   "fade_in": 0.8,
+   "fade_out": 1.2,
+   "why": "drmseq 'Stomptrooper': a night-drive pulse for the floodlit stadium"
+  },
+  {
+   "file": "10-mystery-girl.mp3",
+   "from": "s81",
+   "to": "s85:end",
+   "lvl": -20,
+   "offset": -0.3,
+   "end_offset": 0.4,
+   "fade_in": 1.0,
+   "fade_out": 1.0,
+   "why": "MondayHopes 'Mystery girl': gentle intrigue for the squares and the mask; out under the test"
+  },
+  {
+   "file": "11-cinematic-dark-ambient.mp3",
+   "from": "s86",
+   "to": "s89:end",
+   "lvl": -17,
+   "offset": -0.4,
+   "end_offset": 0.25,
+   "fade_in": 1.0,
+   "fade_out": 0.3,
+   "why": "everything_is_dead 'Cinematic Dark Ambient': an ominous build as the flaws stack; it stops dead for the held breath (s90)"
+  },
+  {
+   "file": "12-epic-emotional.mp3",
+   "from": "s91",
+   "to": "s93:end",
+   "lvl": -16,
+   "sync": {
+    "track": 15.16,
+    "cue": "s91:guess"
+   },
+   "end_offset": 1.2,
+   "fade_in": 0.6,
+   "fade_out": 1.5,
+   "why": "AtlasAudio 'Epic Emotional': its swell (15.2 s) lands on 'best guess' as everything snaps into one clean view"
+  },
+  {
+   "file": "13-emotional-piano.mp3",
+   "from": "s94",
+   "to": "end",
+   "lvl": -18,
+   "sync": {
+    "track": 127.57,
+    "cue": "end",
+    "offset": -7.43
+   },
+   "offset": -0.6,
+   "fade_in": 2.0,
+   "fade_out": 0.6,
+   "why": "AtlasAudio 'Emotional Piano': the caught ball, sunsets and faces; back-timed so its last chord ends with the end screen"
+  }
+ ],
+ "dropouts": [
+  {
+   "from": "s12:keep",
+   "to": "s13",
+   "fade_out": 0.6,
+   "fade_in": 1.2,
+   "why": "demo 1"
+  },
+  {
+   "from": "s16",
+   "to": "s17",
+   "fade_out": 0.6,
+   "fade_in": 1.2,
+   "why": "demo 2"
+  },
+  {
+   "from": "s24:look",
+   "to": "s25",
+   "fade_out": 0.6,
+   "fade_in": 1.0,
+   "why": "demo 3, the mirror"
+  },
+  {
+   "from": "s37",
+   "to": "s38",
+   "fade_out": 0.6,
+   "fade_in": 1.2,
+   "why": "demo 5, the blind spot"
+  },
+  {
+   "from": "s62",
+   "to": "s63",
+   "fade_out": 0.6,
+   "fade_in": 1.0,
+   "why": "demo 6, the flash-lag"
+  },
+  {
+   "from": "s65:watch",
+   "to": "s66",
+   "fade_out": 0.6,
+   "fade_in": 1.0,
+   "why": "demo 8, colour phi"
+  },
+  {
+   "from": "s81:look",
+   "to": "s82",
+   "fade_out": 0.6,
+   "fade_in": 1.0,
+   "why": "demo 9, the squares"
+  }
+ ]
+}

@@ -37,6 +37,11 @@ const llmQueue = new Queue<LlmJobData>("llm", {
 });
 llmQueue.on("error", (err) => logger.warn({ err: err.message }, "llm queue error"));
 
+const renderQueue = new Queue<LlmJobData>("render", {
+  connection: new Redis(env.REDIS_URL, { maxRetriesPerRequest: null }),
+  prefix: QUEUE_PREFIX,
+});
+renderQueue.on("error", (err) => logger.warn({ err: err.message }, "render queue error"));
 const ttsQueue = new Queue<TtsJobData | NarrationJob>("tts", {
   connection: new Redis(env.REDIS_URL, { maxRetriesPerRequest: null }),
   prefix: QUEUE_PREFIX,
@@ -51,7 +56,7 @@ if (env.ANIMATRIX_MODE === "full") {
 
 const enqueueLlm = async (data: LlmJobData) => {
   // One attempt: the fallback chain inside the job does the retrying (F04-T07).
-  await llmQueue.add(data.kind, data, {
+  await (data.kind === "step_run" && data.step === "render" ? renderQueue : llmQueue).add(data.kind, data, {
     jobId: data.jobId,
     attempts: 1,
     removeOnComplete: { age: 24 * 3600 },
@@ -123,7 +128,13 @@ async function shutdown(signal: string): Promise<void> {
   force.unref();
 
   await new Promise<void>((resolve) => server.close(() => resolve()));
-  await Promise.allSettled([db.$disconnect(), redis.quit(), llmQueue.close(), ttsQueue.close()]);
+  await Promise.allSettled([
+    db.$disconnect(),
+    redis.quit(),
+    llmQueue.close(),
+    renderQueue.close(),
+    ttsQueue.close(),
+  ]);
   logger.info("shutdown complete");
   process.exit(0);
 }

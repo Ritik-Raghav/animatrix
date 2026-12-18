@@ -23,7 +23,9 @@ export interface LlmWorkerDeps {
   /** Progress write interval for downloads and checks (tests shorten it). */
   tickMs?: number;
   /** Shared files and the renderer's Chrome, for Animation (F16). */
-  files?: { dataDir: string; chrome: string | null };
+  files?: { dataDir: string; chrome: string | null; python?: string; pipelineDir?: string };
+  /** How often a running step checks whether it was cancelled (tests shorten it). */
+  cancelPollMs?: number;
 }
 
 export interface StartWorkerOptions {
@@ -94,6 +96,22 @@ export async function startWorker({
           prefix: QUEUE_PREFIX,
           concurrency: 8,
         },
+      ),
+    );
+  }
+  if (llm?.files && commands) {
+    queues.push("render");
+    consume(
+      "render",
+      new Worker(
+        "render",
+        createLlmProcessor({
+          ...llm,
+          logger,
+          publish: redisPublisher(commands),
+          renderRedis: commands,
+        }),
+        { connection, prefix: QUEUE_PREFIX, concurrency: 1 },
       ),
     );
   }

@@ -11,7 +11,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:int": "vitest run --config vitest.int.config.ts"
+    "test:int": "vitest run --config vitest.int.config.ts",
+    "import:sounds": "tsx src/scripts/import-sound-library.ts"
   },
   "dependencies": {
     "@animatrix/ai": "workspace:*",

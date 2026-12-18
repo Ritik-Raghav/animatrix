@@ -174,6 +174,102 @@ describe("the llm queue against real Postgres and Redis (F04-T07, F04-T20)", () 
     return { jobId, outcome, row: await db.job.findUniqueOrThrow({ where: { id: jobId } }) };
   }
 
+  it("F20-T01: the Publishing kit model receives approved timing and saves a draft against the master", async () => {
+    const providerId = await connect("ollama");
+    await db.stageModelSetting.create({
+      data: {
+        workspaceId: WORKSPACE,
+        stage: "publish",
+        providerCredentialId: providerId,
+        model: "test-local",
+        fallbackOrder: 0,
+      },
+    });
+    const { id: projectId } = await db.project.create({
+      data: {
+        workspaceId: WORKSPACE,
+        slug: randomUUID(),
+        title: "Sky",
+        brief: { topic: "The sky" },
+      },
+    });
+    const renderId = randomUUID();
+    for (const kind of ["render", "timeline"] as const) {
+      const s = await db.step.create({ data: { kind, projectId, state: "approved" } });
+      const a = await db.artefact.create({ data: { kind, stepId: s.id } });
+      const v = await db.artefactVersion.create({
+        data: {
+          id: kind === "render" ? renderId : randomUUID(),
+          artefactId: a.id,
+          n: 1,
+          createdBy: "ai",
+          content:
+            kind === "render"
+              ? {}
+              : {
+                  total: 5,
+                  edits: { buildId: randomUUID() },
+                  cues: [],
+                  lines: [
+                    {
+                      id: "s01",
+                      lineId: randomUUID(),
+                      text: "Stars are distant.",
+                      section: "Opening",
+                      start: 1,
+                      sourceStart: 1,
+                      duration: 4,
+                      words: [],
+                    },
+                  ],
+                },
+        },
+      });
+      await db.artefact.update({ where: { id: a.id }, data: { currentVersionId: v.id } });
+    }
+    const { id: stepId } = await db.step.create({
+      data: { projectId, kind: "publish", state: "queued" },
+    });
+    const jobId = randomUUID();
+    await db.job.create({ data: { id: jobId, stepId, queue: "llm", kind: "step_run" } });
+    let prompt = "";
+    behaviour.ollama = (model, text) => {
+      prompt = text;
+      const shape = { kind: "oval", points: [0, 0, 500, 500], fill: "#fede32" };
+      const cover = {
+        words: "So far",
+        shapes: [shape, shape, shape],
+        sky: "#102030",
+        accent: "#514fab",
+      };
+      return Promise.resolve({
+        model,
+        usage: { inputTokens: 50, outputTokens: 200 },
+        repaired: false,
+        data: {
+          titles: [1, 2, 3, 4, 5].map((i) => ({ title: "Title " + i, reason: "Short" })),
+          intro: "How far?",
+          chapters: [],
+          numbers: [],
+          hashtags: "#science",
+          thumbnails: [cover, cover, cover],
+        },
+      });
+    };
+    const job = await queue.add(
+      "step_run",
+      { kind: "step_run", step: "publish", stepId, jobId, projectId, workspaceId: WORKSPACE },
+      { jobId },
+    );
+    await job.waitUntilFinished(events, 15000);
+    expect(prompt).toContain("Stars are distant.");
+    const step = await db.step.findUniqueOrThrow({
+      where: { id: stepId },
+      include: { artefacts: { include: { currentVersion: true } } },
+    });
+    expect(step.state).toBe("awaiting_review");
+    expect(step.artefacts[0]?.currentVersion?.content).toMatchObject({ renderId, titleIndex: 0 });
+  });
   it("F08-T01: Home sends the topic, format and scene template and returns all three pitches", async () => {
     const providerId = await connect("ollama");
     let prompt = "";

@@ -18,6 +18,9 @@ TOOLS = {
     "voice_build": "animatrix_tools.tools.voice_build",
     "align": "animatrix_tools.tools.align",
     "selftest": "animatrix_tools.tools.selftest",
+    "render_qc": "animatrix_tools.tools.render_qc",
+    "mix": "animatrix_tools.tools.mix",
+    "sound_analyse": "animatrix_tools.tools.sound_analyse",
 }
 
 

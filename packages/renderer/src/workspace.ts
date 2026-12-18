@@ -33,6 +33,8 @@ export interface WorkspaceInput {
   task: string;
   /** A headless Chrome for the tools, instead of Remotion's download. */
   chrome?: string | null;
+  /** The audio tools, for the Sound step's synth and mixdown commands. */
+  sound?: { python: string; pipelineDir: string } | null;
 }
 
 const exists = (path: string) =>
@@ -147,11 +149,15 @@ const tsconfig = {
 };
 
 /** A command the writer may run: a fixed script calling this package's command line. */
-function tool(dir: string, command: string, chrome?: string | null) {
+function tool(dir: string, command: string, env: Record<string, string | null | undefined>) {
   const tsx = join(RENDERER, "node_modules/.bin/tsx");
+  const exports = Object.entries(env)
+    .filter(([, v]) => v)
+    .map(([k, v]) => `export ${k}="${v}"\n`)
+    .join("");
   return `#!/bin/sh
 # Fixed by Animatrix.
-${chrome ? `export ANIMATRIX_CHROME="${chrome}"\n` : ""}exec "${tsx}" "${join(RENDERER, "src/cli.ts")}" ${command} "${dir}" "$@"
+${exports}exec "${tsx}" "${join(RENDERER, "src/cli.ts")}" ${command} "${dir}" "$@"
 `;
 }
 
@@ -177,13 +183,14 @@ export async function prepareWorkspace(input: WorkspaceInput) {
   if (!(await exists(video))) await copyFile(join(RENDERER, "template/src/Video.tsx"), video);
   await writeFile(join(dir, "brief/project.json"), JSON.stringify(input.brief, null, 2) + "\n");
   await writeFile(join(dir, "TASK.md"), input.task);
-  for (const [name, command] of [
-    ["check", "check"],
-    ["still", "still"],
-    ["audit", "audit"],
-  ] as const) {
+  const env = {
+    ANIMATRIX_CHROME: input.chrome,
+    ANIMATRIX_PYTHON: input.sound?.python,
+    ANIMATRIX_PIPELINE_DIR: input.sound?.pipelineDir,
+  };
+  for (const name of ["check", "still", "audit", "synth", "mixdown"]) {
     const path = join(dir, "tools", name);
-    await writeFile(path, tool(dir, command, input.chrome));
+    await writeFile(path, tool(dir, name, env));
     await chmod(path, 0o755);
   }
 }

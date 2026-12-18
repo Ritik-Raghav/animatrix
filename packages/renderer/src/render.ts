@@ -21,6 +21,7 @@ export interface RenderOptions {
   /** A headless Chrome to use instead of Remotion's download (`ANIMATRIX_CHROME`). */
   browserExecutable?: string | null;
   signal?: AbortSignal;
+  onLabels?: (frame: number, labels: string[]) => void;
   onProgress?: (fraction: number) => void;
 }
 
@@ -65,9 +66,10 @@ export async function bundleWorkspace(dir: string, signal?: AbortSignal) {
 }
 
 /** Remotion takes its own cancel signal: bridge the job's. */
-const cancelOn = (signal?: AbortSignal) => {
+export const cancelOn = (signal?: AbortSignal) => {
   const { cancelSignal, cancel } = makeCancelSignal();
-  signal?.addEventListener("abort", cancel, { once: true });
+  if (signal?.aborted) cancel();
+  else signal?.addEventListener("abort", cancel, { once: true });
   return cancelSignal;
 };
 
@@ -161,7 +163,7 @@ export async function audit(
   endF: number,
   options: RenderOptions = {},
 ): Promise<AuditIssue[]> {
-  const inputProps = { audit: true };
+  const inputProps = { audit: true, collectText: Boolean(options.onLabels) };
   const composition = await selectComposition({
     serveUrl,
     id: "Audit",
@@ -172,6 +174,22 @@ export async function audit(
     last = Math.min(composition.durationInFrames - 1, Math.floor(endF / 6));
   const hits: { f: number; issues: string[] }[] = [];
   const onBrowserLog = (log: BrowserLog) => {
+    const labels = /QC_TEXT (\{.*\})/.exec(log.text);
+    if (labels && options.onLabels) {
+      const record: unknown = JSON.parse(labels[1]!);
+      if (
+        record &&
+        typeof record === "object" &&
+        "f" in record &&
+        typeof record.f === "number" &&
+        "labels" in record &&
+        Array.isArray(record.labels)
+      )
+        options.onLabels(
+          record.f,
+          record.labels.filter((l): l is string => typeof l === "string"),
+        );
+    }
     const m = /AUDIT (\{.*\})/.exec(log.text);
     if (m) hits.push(JSON.parse(m[1]!) as { f: number; issues: string[] });
   };

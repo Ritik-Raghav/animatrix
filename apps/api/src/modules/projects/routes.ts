@@ -1,13 +1,20 @@
+import { kitFor, streamKit } from "./publish";
 import { writeTiming } from "./timing";
 import { saveRecording } from "./recording";
 import { narrationJob, reviewAudio, source } from "./narration";
 import type { LocalStorage } from "@animatrix/shared/storage";
 import { narrationSchema, type NarrationJob, type NarrationRequest } from "@animatrix/shared";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Database, Prisma } from "@animatrix/db";
 import {
   animationSchema,
   reviewOnly,
+  soundSchema,
+  renderSchema,
+  renderReview,
+  type RenderPreset,
+  soundReviewOnly,
+  soundAssetMetaSchema,
   styleFramesSchema,
   timelineSchema,
   validateFrames,
@@ -84,10 +91,24 @@ const STEP_STAGE: Partial<Record<StepKind, AiStage>> = {
   script: "script",
   styleframes: "styleframes",
   scenes: "scenes",
+  sound: "sound",
+  publish: "publish",
 };
 /** The artefact each writing step produces. */
 const ARTEFACT_OF: Partial<
-  Record<StepKind, "pitches" | "research" | "hooks" | "beats" | "script" | "styleframes" | "scenes">
+  Record<
+    StepKind,
+    | "pitches"
+    | "research"
+    | "hooks"
+    | "beats"
+    | "script"
+    | "styleframes"
+    | "scenes"
+    | "mix"
+    | "publish_kit"
+    | "render"
+  >
 > = {
   pitches: "pitches",
   research: "research",
@@ -96,6 +117,9 @@ const ARTEFACT_OF: Partial<
   script: "script",
   styleframes: "styleframes",
   scenes: "scenes",
+  sound: "mix",
+  render: "render",
+  publish: "publish_kit",
 };
 
 function workspaceOf(req: Request): string {
@@ -442,6 +466,7 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
       version: number;
       note?: string | undefined;
       count?: number | undefined;
+      preset?: RenderPreset | undefined;
       narration?: NarrationRequest | undefined;
       research?: ResearchInput | undefined;
     },
@@ -460,6 +485,8 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
       kind === "voice"
         ? await narrationJob(db, row, body.narration ?? { mode: "generate", takes: 5 }, jobId)
         : null;
+    if (kind === "publish" && row.steps.find((s) => s.kind === "render")?.state !== "approved")
+      throw HttpError.conflict("Approve the master first.");
     if (audio) {
       if (audio.request.mode === "recording") {
         const base = "voice/" + row.id + "/recordings/" + source(row).id + "/";
@@ -468,6 +495,15 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
             throw HttpError.validation([], "Upload the recording for this script first.");
       }
       if (!deps.enqueueVoice) throw HttpError.unavailable("The voice queue is unavailable.");
+    } else if (kind === "render") {
+      if (action !== "run")
+        throw HttpError.conflict("Revise the animation or sound before rendering again.");
+      const input = row.steps.find((s) => s.kind === "sound");
+      const sound = soundSchema.safeParse(input?.artefacts[0]?.currentVersion?.content).data;
+      if (input?.state !== "approved" || !sound?.mix || sound.stage !== "mix")
+        throw HttpError.conflict("Approve the final mix before rendering.");
+      if (!(await deps.storage?.exists(sound.mix.wav)))
+        throw HttpError.conflict("The approved WAV is missing. Rebuild the mix first.");
     } else if (auto) {
       requireHost(req);
       const connected = await db.providerCredential.findFirst({
@@ -497,13 +533,13 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
           );
       }
       cli = chain.some((c) => CLI_PROVIDERS.some((p) => p === c.providerCredential.provider));
-      // Animation is written by a coding agent, as video-studio's scenes were.
+      // Animation and Sound are written by a coding agent, as video-studio's were.
       if (
-        kind === "scenes" &&
+        (kind === "scenes" || kind === "sound") &&
         !chain.some((c) => ["claudeCode", "codex"].includes(c.providerCredential.provider))
       )
         throw HttpError.conflict(
-          "Animation needs Claude Code or Codex in Step models: the model writes the scenes as code.",
+          `${LABEL[kind]} needs Claude Code or Codex in Step models: the model works in the project's files.`,
         );
       if (cli) requireHost(req);
     }
@@ -514,7 +550,7 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
         data: {
           id: jobId,
           stepId: step.id,
-          queue: audio ? "tts" : "llm",
+          queue: audio ? "tts" : kind === "render" ? "render" : "llm",
           kind: audio ? "narration" : "step_run",
           requestId: req.requestId,
           ...(idempotencyKey ? { idempotencyKey } : {}),
@@ -531,6 +567,7 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
           projectId: row.id,
           stepId: step.id,
           step: kind,
+          ...(kind === "render" ? { preset: body.preset ?? "4k60" } : {}),
           ...(body.note ? { note: body.note } : {}),
           ...(kind === "research" && body.research ? { research: body.research } : {}),
           ...(body.count ? { count: body.count } : {}),
@@ -613,6 +650,140 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
         .sendFile(deps.storage.path(key), { dotfiles: "allow" });
     },
   );
+  // ─── Sound (F17) ─────────────────────────────────────────────────────────
+
+  /** The creator downloaded a pick from its page and adds it: it joins the library with its licence. */
+  router.post(
+    "/workspaces/:workspaceId/projects/:projectId/sound/picks/:pickId/file",
+    async (req, res) => {
+      const workspaceId = workspaceOf(req);
+      const row = await project(workspaceId, req.params.projectId);
+      const step = row.steps.find((s) => s.kind === "sound")!;
+      const sound = soundSchema.safeParse(step.artefacts[0]?.currentVersion?.content).data;
+      const pick = sound?.picks.find((p) => p.id === req.params.pickId);
+      if (!sound || !pick) throw HttpError.notFound("No such new sound.");
+      if (pick.state === "added") throw HttpError.conflict("This sound is already added.");
+      if (req.query.checked !== "1")
+        throw HttpError.validation(
+          [],
+          "Confirm the page isn't Content ID registered or AI-generated before adding it.",
+        );
+      if (!deps.storage) throw HttpError.unavailable("Sound storage is unavailable.");
+      const upload = `library/sound/upload-${randomUUID()}`;
+      const found = await saveRecording(req, deps.storage, upload, {
+        limit: 200_000_000,
+        artwork: true,
+        what: "sound",
+      });
+      const bytes = await deps.storage.get(upload);
+      const sha256 = createHash("sha256").update(bytes).digest("hex");
+      const existing = await db.asset.findFirst({ where: { workspaceId, sha256, kind: "audio" } });
+      let assetId = existing?.id;
+      if (!assetId) {
+        const key = `library/sound/${sha256.slice(0, 20)}.${found.format_name}`;
+        await deps.storage.put(key, bytes);
+        const taken = new Set(
+          (await db.asset.findMany({ where: { workspaceId, kind: "audio" }, select: { meta: true } })) // prettier-ignore
+            .map((a) => soundAssetMetaSchema.safeParse(a.meta).data?.name),
+        );
+        const stem =
+          (pick.title || pick.need).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "sound"; // prettier-ignore
+        let name = stem,
+          n = 2;
+        while (taken.has(name)) name = `${stem}-${n++}`;
+        const asset = await db.asset.create({
+          data: {
+            workspaceId,
+            kind: "audio",
+            storageKey: key,
+            fileName: `${name}.${found.format_name}`,
+            mime: found.format_name === "mp3" ? "audio/mpeg" : `audio/${found.format_name}`,
+            bytes: BigInt(bytes.length),
+            sha256,
+            licence: { title: pick.title || pick.need, creator: pick.creator, page: pick.page, licence: pick.licence, attribution: "" }, // prettier-ignore
+            meta: {
+              role: pick.kind,
+              name,
+              duration: Math.round(found.duration * 100) / 100,
+              measure: {},
+              vocals: null,
+              origin: pick.page,
+            },
+          },
+        });
+        assetId = asset.id;
+      }
+      await deps.storage.delete(upload).catch(() => undefined);
+      const content = {
+        ...sound,
+        picks: sound.picks.map((p) => (p.id === pick.id ? { ...p, state: "added" as const, assetId } : p)), // prettier-ignore
+      };
+      await saveVersion(workspaceId, row, "sound", step.version, content, "Added a new sound", null, true); // prettier-ignore
+      res.status(201).json(await reply(workspaceId, row.id));
+    },
+  );
+  router.get("/workspaces/:workspaceId/projects/:projectId/sound/media/:file", async (req, res) => {
+    const row = await project(workspaceOf(req), req.params.projectId);
+    const sound = soundSchema.safeParse(
+      row.steps.find((s) => s.kind === "sound")?.artefacts[0]?.currentVersion?.content,
+    ).data;
+    const file = req.params.file;
+    const key = file === "preview.mp4" ? sound?.mix?.preview : file === "mix.wav" ? sound?.mix?.wav : null; // prettier-ignore
+    if (!key || !deps.storage) throw HttpError.notFound("No mix yet.");
+    if (!(await deps.storage.exists(key))) throw HttpError.notFound("The mix file is missing.");
+    res
+      .set("Cache-Control", "private, no-store")
+      .type(file === "preview.mp4" ? "video/mp4" : "audio/wav")
+      .sendFile(deps.storage.path(key), { dotfiles: "allow" });
+  });
+  router.get(
+    "/workspaces/:workspaceId/projects/:projectId/render/media/:file",
+    async (req, res) => {
+      const row = await project(workspaceOf(req), req.params.projectId);
+      const report = renderSchema.safeParse(
+        row.steps.find((s) => s.kind === "render")?.artefacts[0]?.currentVersion?.content,
+      ).data;
+      const file = req.params.file;
+      if (!report || !deps.storage || (file !== "master.mp4" && file !== "proxy.mp4"))
+        throw HttpError.notFound("No such render.");
+      const key = `render/${row.id}/${report.jobId}/${file}`;
+      if (!(await deps.storage.exists(key))) throw HttpError.notFound("Render file missing.");
+      if (req.query.download === "1") res.attachment(`animatrix-${report.preset}-${file}`);
+      res
+        .set("Cache-Control", "private, no-store")
+        .type("video/mp4")
+        .sendFile(deps.storage.path(key), { dotfiles: "allow" });
+    },
+  );
+  router.get("/workspaces/:workspaceId/projects/:projectId/publish/:file", async (req, res) => {
+    const row = await project(workspaceOf(req), req.params.projectId);
+    const step = row.steps.find((s) => s.kind === "publish");
+    const version = step?.artefacts[0]?.currentVersion;
+    if (!version || req.query.v !== version.id)
+      throw HttpError.conflict("Refresh the kit to download the latest version.");
+    const { kit, report, files, problem } = kitFor(row, version.content);
+    const file = req.params.file;
+    res.setHeader("Cache-Control", "private, no-store");
+    if (/^cover-[0-2]\.jpg$/.test(file)) {
+      res.type("image/jpeg");
+      return streamKit(res, { cover: kit.thumbnails[Number(file[6])] });
+    }
+    if (file === "captions.en.srt" || file === "captions.en.vtt")
+      return res.attachment(file).send(Buffer.from(files[file]));
+    if (file !== "kit.zip") throw HttpError.notFound("Unknown kit file.");
+    if (step?.state !== "approved" || problem)
+      throw HttpError.conflict("Approve the kit before exporting.");
+    const key = "render/" + row.id + "/" + report.jobId + "/master.mp4";
+    if (!deps.storage || !(await deps.storage.exists(key)))
+      throw HttpError.conflict("The master is missing. Render again.");
+    res.attachment("publishing-kit.zip");
+    return streamKit(res, {
+      files,
+      covers: kit.thumbnails,
+      index: kit.thumbnailIndex,
+      master: deps.storage.path(key),
+    });
+  });
   router.post(`${stepPath}/run`, async (req, res) => {
     const workspaceId = workspaceOf(req);
     const row = await project(workspaceId, req.params.projectId);
@@ -654,13 +825,41 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
       animationSchema.parse(current?.content).batches.some((b) => b.review !== "approved")
     )
       throw HttpError.conflict("Approve every batch before approving the animation.");
+    if (kind === "sound") {
+      const sound = soundSchema.parse(current?.content);
+      if (sound.picks.some((p) => p.state === "proposed"))
+        throw HttpError.conflict("Add or skip each new sound, then mix again before approving.");
+      if (sound.stage !== "mix" || !sound.mix)
+        throw HttpError.conflict("Mix with the sounds you added before approving.");
+    }
+    let reviewedRender: ReturnType<typeof renderReview> | undefined;
+    if (kind === "render") {
+      const report = renderSchema.parse(current?.content);
+      if (
+        report.soundId !==
+          row.steps.find((s) => s.kind === "sound")?.artefacts[0]?.currentVersion?.id ||
+        report.animationId !==
+          row.steps.find((s) => s.kind === "scenes")?.artefacts[0]?.currentVersion?.id
+      )
+        throw HttpError.conflict("Inputs changed. Render again.");
+      if (!(await deps.storage?.exists(`render/${row.id}/${report.jobId}/master.mp4`)))
+        throw HttpError.conflict("The master is missing. Render again.");
+      reviewedRender = renderReview(report, body.reasons?.override);
+      if (!reviewedRender)
+        throw HttpError.conflict("Resolve the failed checks or give a reason to continue.");
+    }
     const reviewed =
       kind === "voice"
         ? reviewAudio(row, body.reasons ?? {})
         : kind === "script" && current
           ? await checkApproval(db, workspaceId, row, current.content, body.reasons ?? {})
           : null;
-    const pick = STEPS.find((s) => s.kind === kind)!.checkpoint === "pick";
+    if (kind === "publish") {
+      const { kit, problem } = kitFor(row, current?.content);
+      if (problem || body.choice !== kit.titleIndex)
+        throw HttpError.conflict(problem ?? "Save the selected title before approving.");
+    }
+    const pick = kind !== "publish" && STEPS.find((s) => s.kind === kind)!.checkpoint === "pick";
     let title: string | undefined;
     if (pick && current) {
       const options = pitchesContentSchema.safeParse(current.content);
@@ -681,6 +880,7 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
           where: { id: current.id },
           data: {
             ...(reviewed ? { content: reviewed } : {}),
+            ...(reviewedRender ? { content: reviewedRender } : {}),
             approvedAt: new Date(),
             choice: pick ? (body.choice ?? null) : null,
           },
@@ -761,6 +961,7 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
     content: unknown,
     note: string | null,
     parentId: string | null,
+    trusted = false,
   ) {
     if (kind === "timeline") {
       await db.$transaction(async (tx) => {
@@ -770,7 +971,27 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
       void publish(workspaceId, { type: "step", projectId: row.id, step: kind, state: "approved" });
       return;
     }
+    if (kind === "render") {
+      if (!parentId) throw HttpError.conflict("Only the renderer can create a report.");
+      const old = renderSchema.parse(content);
+      if (
+        old.soundId !==
+          row.steps.find((s) => s.kind === "sound")?.artefacts[0]?.currentVersion?.id ||
+        old.animationId !==
+          row.steps.find((s) => s.kind === "scenes")?.artefacts[0]?.currentVersion?.id
+      )
+        throw HttpError.conflict("This version used different inputs.");
+    }
     if (kind === "styleframes") checkFrames(row, content);
+    if (kind === "sound" && !trusted) {
+      // The creator skips or restores picks and comments; sounds are added through their upload.
+      const before = soundSchema.safeParse(
+        row.steps.find((s) => s.kind === "sound")?.artefacts[0]?.currentVersion?.content,
+      ).data;
+      const after = soundSchema.safeParse(content).data;
+      if (!before || !after || !soundReviewOnly(before, after))
+        throw HttpError.conflict("Only skipping new sounds and comments can be changed here.");
+    }
     if (kind === "scenes") {
       // The creator reviews batches; only the writer changes previews and findings.
       const before = animationSchema.safeParse(
@@ -805,6 +1026,7 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
         })),
         "That content doesn't fit this step.",
       );
+    if (kind === "publish") kitFor(row, parsed.data);
     const step = row.steps.find((s) => s.kind === kind)!;
     await db.$transaction(async (tx) => {
       await act(tx, row, kind, "edit", expected);

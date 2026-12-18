@@ -43,7 +43,7 @@ FROM ${NODE_IMAGE} AS runtime
 ENV NODE_ENV=production
 # ffmpeg converts every voice to 48 kHz WAV and decodes reference clips (F05).
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg poppler-utils \
+ && apt-get install -y --no-install-recommends ffmpeg poppler-utils python3-pil fonts-dejavu-core \
  && rm -rf /var/lib/apt/lists/*
 # Shared file storage (ANIMATRIX_DATA_DIR): a named volume takes this owner on first use.
 RUN mkdir -p /data && chown node:node /data

@@ -20,6 +20,7 @@ services:
       test: ["CMD-SHELL", "pg_isready -U animatrix"]
       interval: 5s
       retries: 10
+    restart: unless-stopped
 
   redis:
     image: redis:7-alpine
@@ -30,6 +31,7 @@ services:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       retries: 10
+    restart: unless-stopped
 
   migrate:
     build: &build

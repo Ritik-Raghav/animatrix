@@ -120,5 +120,8 @@ const audit = (root: HTMLElement, frame: number) => {
         if (b.x0 < fr.x0 - 2 || b.x1 > fr.x1 + 2 || b.y0 < fr.y0 - 2 || b.y1 > fr.y1 + 2) issues.push(`PLATE OVERFLOW "${t.txt}"`);
       }
     }
+    if (texts.length && (getInputProps() as {collectText?: boolean}).collectText) {
+      console.log('QC_TEXT ' + JSON.stringify({f: frame, labels: texts.map((t) => (t.el.textContent ?? '').trim().slice(0, 200))}));
+    }
     if (issues.length) console.log('AUDIT ' + JSON.stringify({f: frame, issues: Array.from(new Set(issues))}));
 };

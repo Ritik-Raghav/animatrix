@@ -108,6 +108,190 @@ describe("projects, steps and the topic queue against real Postgres (M3a)", () =
     (body as { queue: { title: string }[] }).queue.map((t) => t.title);
   const step = (p: ProjectView, kind: StepKind) => p.steps.find((s) => s.kind === kind)!;
 
+  it("F19-T02: rendering needs approved sound and an override for failures, F20-T05: export requires kit approval", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "master-"));
+    try {
+      const store = new LocalStorage(dir),
+        server = app(store);
+      const p = await create(server, { topic: "Starlight", format: "short" });
+      const base = W + "/projects/" + p.id;
+      const route = base + "/steps/render";
+      const r = step(p, "render");
+      await request(server)
+        .post(route + "/run")
+        .send({ version: r.version })
+        .expect(409);
+      const save = async (
+        kind: "scenes" | "mix" | "render" | "timeline" | "publish_kit",
+        content: object,
+      ) => {
+        const artefact = await db.artefact.create({
+          data: {
+            kind,
+            stepId: step(p, kind === "mix" ? "sound" : kind === "publish_kit" ? "publish" : kind)
+              .id,
+          },
+        });
+        const v = await db.artefactVersion.create({
+          data: { artefactId: artefact.id, n: 1, content, createdBy: "ai" },
+        });
+        await db.artefact.update({ where: { id: artefact.id }, data: { currentVersionId: v.id } });
+        return v.id;
+      };
+      const animationId = await save("scenes", {}),
+        timingId = await save("timeline", {
+          total: 1,
+          lines: [
+            {
+              id: "s01",
+              lineId: randomUUID(),
+              start: 0,
+              duration: 1,
+              sourceStart: 0,
+              section: "Opening",
+              text: "Hello",
+              words: [],
+            },
+          ],
+          edits: { buildId: randomUUID() },
+          cues: [],
+        }),
+        wav = "sound/" + p.id + "/r1/final_mix.wav";
+      await store.put(wav, "mix");
+      const soundId = await save("mix", {
+        animationId,
+        timingId,
+        stage: "mix",
+        plan: "",
+        picks: [],
+        cues: { sfx: null, music: null },
+        used: [],
+        mix: {
+          wav,
+          preview: null,
+          lufs: -14,
+          tp: -1,
+          duration: 1,
+          masking: { sfxClosePct: 0 },
+          warnings: [],
+        },
+        comments: [],
+        summary: "",
+        revision: 1,
+      });
+      await db.step.updateMany({
+        where: { projectId: p.id, kind: { in: ["scenes", "sound"] } },
+        data: { state: "approved" },
+      });
+      await db.step.update({ where: { id: r.id }, data: { state: "ready" } });
+      const queued = await request(server)
+        .post(route + "/run")
+        .send({ version: r.version })
+        .expect(202);
+      const jobId = String(queued.body.jobId);
+      expect(enqueued.at(-1)).toMatchObject({ step: "render", preset: "4k60" });
+      expect((await db.job.findUniqueOrThrow({ where: { id: jobId } })).queue).toBe("render");
+      const id = await save("render", {
+        jobId,
+        soundId,
+        animationId,
+        timingId,
+        preset: "4k60",
+        width: 2160,
+        height: 3840,
+        fps: 60,
+        frames: 60,
+        bytes: 100,
+        chunks: 8,
+        reused: 0,
+        software: [],
+        checks: [{ name: "Layout", status: "fail", detail: "Overlap", frame: 2 }],
+        override: null,
+      });
+      await store.put("render/" + p.id + "/" + jobId + "/master.mp4", "012345");
+      const { version } = await db.step.update({
+        where: { id: r.id },
+        data: { state: "awaiting_review" },
+      });
+      await request(server)
+        .get(base + "/render/media/master.mp4")
+        .set("Range", "bytes=1-3")
+        .expect(206);
+      await request(server)
+        .post(route + "/versions")
+        .send({ version, content: {} })
+        .expect(409);
+      await request(server)
+        .post(route + "/approve")
+        .send({ version })
+        .expect(409);
+      await request(server)
+        .post(route + "/approve")
+        .send({ version, reasons: { override: "Reviewed overlap" } })
+        .expect(200);
+      expect((await db.artefactVersion.findUniqueOrThrow({ where: { id } })).content).toMatchObject(
+        { override: "Reviewed overlap" },
+      );
+      const cover = {
+        words: "Big star",
+        sky: "#223344",
+        accent: "#ffdd22",
+        shapes: Array(3).fill({ kind: "oval", fill: "#ff7733", points: [10, 40, 450, 450] }),
+      };
+      const kitId = await save("publish_kit", {
+        titles: Array(5).fill({ title: "Solar energy", reason: "Short" }),
+        intro: "What powers the sun?",
+        hashtags: "#science",
+        chapters: [],
+        numbers: [],
+        thumbnails: Array(3).fill(cover),
+        renderId: id,
+        titleIndex: 0,
+        thumbnailIndex: 0,
+        idea: "",
+        subscribe: "Subscribe",
+        zone: "Asia/Kolkata",
+      });
+      const pub = await db.step.update({
+        where: { id: step(p, "publish").id },
+        data: { state: "awaiting_review" },
+      });
+      const url = base + "/publish/kit.zip?v=" + kitId;
+      await request(server).get(url).expect(409);
+      await request(server)
+        .post(base + "/steps/publish/approve")
+        .send({ version: pub.version, choice: 0 })
+        .expect(200);
+      const zip = await request(server)
+        .get(url)
+        .buffer(true)
+        .parse((res, done) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (c: Buffer) => chunks.push(c));
+          res.on("end", () => done(null, Buffer.concat(chunks)));
+        })
+        .expect(200);
+      execFileSync(
+        "python3",
+        [
+          "-c",
+          `import io,sys,zipfile,hashlib,json
+from PIL import Image
+z=zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read()))
+manifest=json.loads(z.read("manifest.json"))["sha256"]
+assert set(manifest)==set(z.namelist())-{"manifest.json"}
+assert all(hashlib.sha256(z.read(k)).hexdigest()==v for k,v in manifest.items())
+assert z.read("master.mp4")==b"012345"
+assert z.read("description.txt") and z.read("captions.en.srt") and "credits.txt" in manifest
+thumb=z.read("thumbnail.jpg")
+assert len(thumb)<2000000 and Image.open(io.BytesIO(thumb)).size==(1280,720)`,
+        ],
+        { input: zip.body },
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
   it("F13-T06: validate recording bytes and queue a locked script without TTS", async () => {
     const dir = await mkdtemp(join(tmpdir(), "voice-upload-"));
     try {

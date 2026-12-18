@@ -56,15 +56,14 @@ export const studioCueFrame = (seconds: number) =>
   Math.max(0, studioFrame(seconds - studioProfile.cueLead));
 
 /** Inclusive frame ranges for independently resumable muted renders. Mux once after joining. */
-export function studioRenderPlan(seconds: number, vertical = false) {
-  const frames = studioFrame(seconds);
+export function studioRenderPlan(seconds: number, vertical = false, outputFps: 60 | 30 = 60) {
+  const frames = Math.ceil((studioFrame(seconds) * outputFps) / studioProfile.fps);
   if (!Number.isSafeInteger(frames) || frames < 1)
     throw new RangeError("A render needs at least one frame.");
   const {
     render,
     audio,
     final: [wide, short],
-    fps,
   } = studioProfile;
   const size = Math.ceil(frames / render.chunks);
   const chunks = Array.from({ length: Math.ceil(frames / size) }, (_, i) => {
@@ -89,7 +88,7 @@ export function studioRenderPlan(seconds: number, vertical = false) {
   return {
     width: vertical ? short : wide,
     height: vertical ? wide : short,
-    fps,
+    fps: outputFps,
     frames,
     chunks,
     gl: render.gl,

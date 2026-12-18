@@ -75,6 +75,8 @@ export interface AgentRequest {
   writable: string[];
   /** Commands it may run, relative to `cwd` (e.g. `./tools/check`), with any arguments. */
   commands: string[];
+  /** Web search only (no page fetching): to find real links, as the Sound step's picks need. */
+  webSearch?: boolean;
   timeoutMs: number;
 }
 

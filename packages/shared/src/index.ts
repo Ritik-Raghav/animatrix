@@ -13,5 +13,8 @@ export * from "./tools";
 export * from "./narration";
 export * from "./timeline";
 export * from "./studio";
+export * from "./render";
+export * from "./publish";
 export * from "./animation";
+export * from "./sound";
 export * from "./styleframes";

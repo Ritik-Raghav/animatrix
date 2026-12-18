@@ -1,3 +1,4 @@
+import { renderPresetSchema } from "./render";
 import { rewriteInputSchema } from "./script";
 import { researchInputSchema } from "./research";
 import { z } from "zod";
@@ -400,6 +401,7 @@ export const llmJobDataSchema = z.discriminatedUnion("kind", [
   /** A pipeline step inside a project (M3). */
   z.object({
     kind: z.literal("step_run"),
+    preset: renderPresetSchema.optional(),
     research: researchInputSchema.optional(),
     ...jobIds,
     projectId: z.uuid(),

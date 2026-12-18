@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "sfx",
+              "music"
+            ]
+          },
+          "vocals": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "kind"
+        ]
+      }
+    },
+    "device": {
+      "type": "string",
+      "enum": [
+        "cuda",
+        "cpu"
+      ]
+    }
+  },
+  "required": [
+    "files"
+  ]
+}

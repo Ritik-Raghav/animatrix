@@ -2,6 +2,9 @@ import {
   pdfPagesSchema,
   type StyleFrames,
   type Animation,
+  type Sound,
+  type PublishingKit,
+  type RenderPreset,
   type TimingEdits,
   type NarrationRequest,
   type ResearchInput,
@@ -66,6 +69,26 @@ export function useCreateProject() {
   });
 }
 
+/** Add a new sound the creator downloaded from its page, after checking it (F17). */
+export function useAddSound(projectId: string) {
+  const client = useQueryClient();
+  const refresh = useRefresh();
+  return useMutation({
+    mutationFn: ({ pickId, file }: { pickId: string; file: File }) => {
+      if (file.size > 200_000_000) throw Error("Choose a sound up to 200 MB.");
+      return apiUpload(
+        `${W}/projects/${projectId}/sound/picks/${pickId}/file?checked=1`,
+        file,
+        projectViewSchema,
+      );
+    },
+    onSuccess: (project) => {
+      client.setQueryData(projectKeys.one(projectId), project);
+      return refresh(projectId);
+    },
+  });
+}
+
 export type StepActionName =
   "unlock" | "versions" | "run" | "approve" | "request-changes" | "cancel" | "reopen";
 
@@ -94,12 +117,20 @@ export function useStepAction(projectId: string) {
       body: {
         version: number;
         choice?: number;
+        preset?: RenderPreset;
         note?: string;
         count?: number;
         research?: ResearchInput;
         narration?: NarrationRequest;
         content?:
-          ResearchContent | BeatsContent | ScriptContent | TimingEdits | StyleFrames | Animation;
+          | ResearchContent
+          | BeatsContent
+          | ScriptContent
+          | TimingEdits
+          | StyleFrames
+          | Animation
+          | Sound
+          | PublishingKit;
         reasons?: Record<string, string>;
       };
     }) => {

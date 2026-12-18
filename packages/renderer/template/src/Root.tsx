@@ -33,9 +33,16 @@ const AuditFilm: React.FC = () => {
   );
 };
 
+// Keep all motion on the original 60 fps clock when delivering alternate frames.
+const HalfRate: React.FC = () => {
+  const f = useCurrentFrame();
+  return <Freeze frame={f * 2}><Film audio={false} /></Freeze>;
+};
+
 export const Root: React.FC = () => (
   <>
     <Composition id="Video" component={Film} durationInFrames={TOTAL_FRAMES} fps={FPS} width={WIDTH} height={HEIGHT} />
+    <Composition id="Video30" component={HalfRate} durationInFrames={TOTAL_FRAMES} fps={FPS / 2} width={WIDTH} height={HEIGHT} />
     <Composition id="Audit" component={AuditFilm} durationInFrames={TOTAL_FRAMES} fps={FPS} width={WIDTH} height={HEIGHT} />
   </>
 );

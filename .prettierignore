@@ -14,3 +14,5 @@ services/pipeline-py/schemas
 packages/renderer/kit
 packages/renderer/reference
 packages/renderer/template
+packages/renderer/sound-kit
+packages/renderer/sound-reference/present

@@ -1,4 +1,8 @@
+import { generateKit } from "./publish";
+import { generateRender } from "./render";
+import type { Redis } from "ioredis";
 import { generateAnimation, type AnimationDeps } from "./animation";
+import { generateSound } from "./sound";
 import { generateFrames } from "./styleframes";
 import { generateScript } from "./script";
 import { generateStory } from "./story";
@@ -13,6 +17,9 @@ import { jobProgress, type Progress } from "../progress";
 type StepData = Extract<LlmJobData, { kind: "step_run" }>;
 
 export interface StepRunDeps extends LlmProcessorDeps, AnimationDeps {
+  /** How often a running step checks whether it was cancelled (tests shorten it). */
+  renderRedis?: Redis;
+  cancelPollMs?: number;
   publish?: Publish;
 }
 
@@ -42,7 +49,7 @@ function topicFor(
  * artefact version, the usage record and the step's next state in one transaction, and
  * drops the result if the creator cancelled in the meantime.
  */
-export async function runStep(deps: StepRunDeps, data: StepData, signal: AbortSignal) {
+export async function runStep(deps: StepRunDeps, data: StepData, queueSignal: AbortSignal) {
   const { db } = deps;
   const publish = (state: string) =>
     deps.publish?.(data.workspaceId, {
@@ -53,7 +60,10 @@ export async function runStep(deps: StepRunDeps, data: StepData, signal: AbortSi
       state,
     });
   const claimed = await db.job.updateMany({
-    where: { id: data.jobId, state: "queued" },
+    where: {
+      id: data.jobId,
+      state: data.step === "render" ? { in: ["queued", "running"] } : "queued",
+    },
     data: { state: "running", startedAt: new Date(), attempts: { increment: 1 } },
   });
   if (!claimed.count) return null;
@@ -62,6 +72,18 @@ export async function runStep(deps: StepRunDeps, data: StepData, signal: AbortSi
     data: { state: "running", version: { increment: 1 } },
   });
   await publish("running");
+  // Cancel marks the job cancelled in the database. Watch for it, so a long run (a coding agent, a render,
+  // the audio tools) stops at once instead of working on until it finishes.
+  const cancel = new AbortController();
+  const signal = AbortSignal.any([queueSignal, cancel.signal]);
+  const watch = setInterval(() => {
+    void db.job
+      .findUnique({ where: { id: data.jobId }, select: { state: true } })
+      .then((job) => {
+        if (job && job.state !== "running") cancel.abort(new Cancelled());
+      })
+      .catch(() => undefined);
+  }, deps.cancelPollMs ?? 2000);
   const progress = jobProgress(db, data.jobId, (n, phase) =>
     deps.publish?.(data.workspaceId, {
       type: "step",
@@ -82,6 +104,9 @@ export async function runStep(deps: StepRunDeps, data: StepData, signal: AbortSi
       data.step !== "beats" &&
       data.step !== "styleframes" &&
       data.step !== "scenes" &&
+      data.step !== "publish" &&
+      data.step !== "render" &&
+      data.step !== "sound" &&
       data.step !== "script"
     )
       throw new Error(`The ${data.step} step has no runner yet.`);
@@ -91,39 +116,53 @@ export async function runStep(deps: StepRunDeps, data: StepData, signal: AbortSi
     });
     const brief = projectBriefSchema.parse(project.brief);
     const result =
-      data.step === "scenes"
-        ? await generateAnimation(deps, data, brief, signal, progress)
-        : data.step === "styleframes"
-          ? await generateFrames(deps, data, brief.format === "short", signal, progress)
-          : data.step === "script"
-            ? await generateScript(deps, data, brief, signal, progress)
-            : data.step === "hooks" || data.step === "beats"
-              ? await generateStory(deps, data, data.step, brief, signal, progress)
-              : data.step === "research"
-                ? await generateResearch(deps, data, brief, signal, progress)
-                : await writePitches(deps, data, brief, signal, progress);
+      data.step === "publish"
+        ? await generateKit(deps, data, brief, signal, progress)
+        : data.step === "render"
+          ? await generateRender(deps, data, brief, signal, progress)
+          : data.step === "sound"
+            ? await generateSound(deps, data, brief, signal, progress)
+            : data.step === "scenes"
+              ? await generateAnimation(deps, data, brief, signal, progress)
+              : data.step === "styleframes"
+                ? await generateFrames(deps, data, brief.format === "short", signal, progress)
+                : data.step === "script"
+                  ? await generateScript(deps, data, brief, signal, progress)
+                  : data.step === "hooks" || data.step === "beats"
+                    ? await generateStory(deps, data, data.step, brief, signal, progress)
+                    : data.step === "research"
+                      ? await generateResearch(deps, data, brief, signal, progress)
+                      : await writePitches(deps, data, brief, signal, progress);
     progress.stop();
+    clearInterval(watch);
     await saveDraft(db, data, result);
     await publish("awaiting_review");
     return "pitches" in result ? result : null;
   } catch (err) {
     progress.stop();
-    if (err instanceof Cancelled) return null;
+    clearInterval(watch);
+    if (err instanceof Cancelled || cancel.signal.aborted) return null;
     const error = describeFailure(
       err,
-      data.step === "scenes"
-        ? "Animation"
-        : data.step === "styleframes"
-          ? "Style frames"
-          : data.step === "script"
-            ? "Script"
-            : data.step === "hooks"
-              ? "Hook lab"
-              : data.step === "beats"
-                ? "Beat sheet"
-                : data.step === "research"
-                  ? "Research"
-                  : "Pitches",
+      data.step === "publish"
+        ? "Publishing kit"
+        : data.step === "render"
+          ? "Render and QC"
+          : data.step === "sound"
+            ? "Sound"
+            : data.step === "scenes"
+              ? "Animation"
+              : data.step === "styleframes"
+                ? "Style frames"
+                : data.step === "script"
+                  ? "Script"
+                  : data.step === "hooks"
+                    ? "Hook lab"
+                    : data.step === "beats"
+                      ? "Beat sheet"
+                      : data.step === "research"
+                        ? "Research"
+                        : "Pitches",
     );
     if (error.code === "internal") deps.logger.error({ err, jobId: data.jobId }, "step crashed");
     await db.$transaction([
@@ -150,6 +189,9 @@ async function saveDraft(
     | Awaited<ReturnType<typeof generateStory>>
     | Awaited<ReturnType<typeof generateFrames>>
     | Awaited<ReturnType<typeof generateAnimation>>
+    | Awaited<ReturnType<typeof generateKit>>
+    | Awaited<ReturnType<typeof generateRender>>
+    | Awaited<ReturnType<typeof generateSound>>
     | Awaited<ReturnType<typeof generateScript>>,
 ) {
   await db.$transaction(async (tx) => {
@@ -193,16 +235,17 @@ async function saveDraft(
       where: { id: artefact.id },
       data: { currentVersionId: version.id },
     });
-    await tx.usageRecord.create({
-      data: {
-        jobId: data.jobId,
-        provider: result.provider,
-        model: result.model,
-        inputTokens: result.usage.inputTokens,
-        outputTokens: result.usage.outputTokens,
-        costMicros: BigInt(result.costMicros),
-      },
-    });
+    if (data.step !== "render")
+      await tx.usageRecord.create({
+        data: {
+          jobId: data.jobId,
+          provider: result.provider,
+          model: result.model,
+          inputTokens: result.usage.inputTokens,
+          outputTokens: result.usage.outputTokens,
+          costMicros: BigInt(result.costMicros),
+        },
+      });
     await tx.job.update({
       where: { id: data.jobId },
       data: {

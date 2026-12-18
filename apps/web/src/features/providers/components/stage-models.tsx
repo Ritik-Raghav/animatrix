@@ -352,8 +352,8 @@ export function StageModels({
       )}
       {providers.length > 0 && (
         <p className="mt-4 text-13 text-text-2">
-          You can save models for animation, sound and quality checks ahead of time. These steps
-          don’t run yet.
+          Animation and Sound use Claude Code or Codex. Rendering and automated quality checks run
+          locally without a model.
         </p>
       )}
     </section>

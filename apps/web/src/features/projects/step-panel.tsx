@@ -11,6 +11,9 @@ import { Link } from "@tanstack/react-router";
 import { TimingPanel } from "./timing-panel";
 import { StylePanel } from "./style-panel";
 import { AnimationPanel } from "./animation-panel";
+import { PublishPanel } from "./publish-panel";
+import { RenderPanel } from "./render-panel";
+import { SoundPanel } from "./sound-panel";
 import { VoicePanel } from "./voice-panel";
 import { ScriptPanel } from "./script-panel";
 import { StoryPanel } from "./story-panel";
@@ -75,9 +78,12 @@ const STARTING: Partial<Record<StepKind, string>> = {
   voice: "Preparing narration",
   styleframes: "Drawing models and staging boards",
   scenes: "Preparing the animation",
+  sound: "Preparing the sound",
+  render: "Preparing the master",
+  publish: "Preparing the publishing kit",
 };
 /** Steps that run long enough to be worth leaving. */
-const LONG = new Set<StepKind>(["voice", "styleframes", "scenes"]);
+const LONG = new Set<StepKind>(["voice", "styleframes", "scenes", "sound", "render"]);
 
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
@@ -101,13 +107,15 @@ function VersionLine({ project, step }: { project: ProjectView; step: StepView }
       <p>
         Version {v.n}
         {step.versionCount > 1 && ` of ${step.versionCount}`},{" "}
-        {v.createdBy === "ai"
-          ? step.kind === "styleframes"
-            ? `drawn by ${name(v.modelUsed)}`
-            : step.kind === "voice"
-              ? `narrated by ${name(v.modelUsed)}`
-              : `written by ${name(v.modelUsed)}`
-          : "edited by you"}{" "}
+        {step.kind === "render"
+          ? "rendered locally"
+          : v.createdBy === "ai"
+            ? step.kind === "styleframes"
+              ? `drawn by ${name(v.modelUsed)}`
+              : step.kind === "voice"
+                ? `narrated by ${name(v.modelUsed)}`
+                : `written by ${name(v.modelUsed)}`
+            : "edited by you"}{" "}
         on {day(v.createdAt)}.{v.note && ` Note: “${v.note}”`}
       </p>
       {step.versionCount > 1 && (
@@ -389,8 +397,10 @@ export function StepPanel({
           <>
             {step.state === "stale" && step.kind !== "timeline" && step.kind !== "styleframes" && (
               <Notice>
-                {step.staleReason ?? "Something this was based on changed."} Write it again, or keep
-                it as it is.
+                {step.staleReason ?? "Something this was based on changed."}{" "}
+                {step.kind === "render"
+                  ? "Render again to use the new inputs."
+                  : "Write it again, or keep it as it is."}
               </Notice>
             )}
             {step.state === "failed" && (
@@ -464,6 +474,12 @@ export function StepPanel({
                   </div>
                 )}
               </div>
+            ) : step.kind === "publish" ? (
+              <PublishPanel key={step.version} {...{ step, project, onOpen, action }} />
+            ) : step.kind === "render" ? (
+              <RenderPanel key={step.version} {...{ step, project, onOpen, action }} />
+            ) : step.kind === "sound" ? (
+              <SoundPanel key={step.version} {...{ step, project, onOpen, action }} />
             ) : step.kind === "scenes" ? (
               <AnimationPanel key={step.version} {...{ step, project, onOpen, action }} />
             ) : step.kind === "styleframes" ? (

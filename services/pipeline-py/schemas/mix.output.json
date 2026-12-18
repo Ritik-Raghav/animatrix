@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "wav": {
+      "type": "string"
+    },
+    "stems": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "lufs": {
+      "type": "number"
+    },
+    "tp": {
+      "type": "number"
+    },
+    "duration": {
+      "type": "number"
+    },
+    "report": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "t": {
+            "type": "number"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "sound": {
+            "type": "string"
+          },
+          "cue": {
+            "type": "string"
+          },
+          "lvl": {
+            "type": "number"
+          },
+          "peak": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "t",
+          "kind",
+          "sound",
+          "cue",
+          "lvl",
+          "peak"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "meta": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "propertyNames": {
+          "type": "string"
+        },
+        "additionalProperties": {}
+      }
+    },
+    "masking": {
+      "type": "object",
+      "properties": {
+        "speechWindows": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "sfxClosePct": {
+          "type": "number"
+        },
+        "sfxWorst": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "t": {
+                "type": "number"
+              },
+              "gap": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "t",
+              "gap"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "musicUnder": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        }
+      },
+      "required": [
+        "speechWindows",
+        "sfxClosePct",
+        "sfxWorst"
+      ],
+      "additionalProperties": false
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "mux": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "wav",
+    "stems",
+    "lufs",
+    "tp",
+    "duration",
+    "report",
+    "meta",
+    "masking",
+    "warnings"
+  ],
+  "additionalProperties": false
+}

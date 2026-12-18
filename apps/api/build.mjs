@@ -20,6 +20,7 @@ await build({
   },
   logLevel: "info",
 });
+await cp("src/modules/projects/kit.py", "dist/kit.py");
 // Each dictionary reads its Hunspell files relative to its module at runtime.
 for (const name of ["dictionary-en", "dictionary-en-gb"])
   await cp(

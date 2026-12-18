@@ -24,7 +24,7 @@
     "test:int": {
       "dependsOn": ["^build", "generate"],
       "cache": false,
-      "passThroughEnv": ["ANIMATRIX_CHROME"]
+      "passThroughEnv": ["ANIMATRIX_CHROME", "PIPELINE_PYTHON"]
     },
     "generate": {
       "outputs": ["src/generated/**"]

@@ -55,7 +55,8 @@ const SPAN = {
 const AGENT_TIMEOUT_MS = 4 * 60 * 60_000;
 
 export interface AnimationDeps extends LlmProcessorDeps {
-  files?: { dataDir: string; chrome: string | null };
+  /** Shared files, the renderer's Chrome and the audio tools (Sound). */
+  files?: { dataDir: string; chrome: string | null; python?: string; pipelineDir?: string };
 }
 
 function fail(message: string): never {

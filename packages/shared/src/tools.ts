@@ -1,3 +1,4 @@
+import { checkSchema } from "./render";
 import { z } from "zod";
 
 /*
@@ -214,6 +215,64 @@ export const selftestInputSchema = z.object({
 export const selftestOutputSchema = z.object({ echo: z.unknown().optional() });
 
 /** Every tool, by the name the command line takes. */
+// ─── Sound (F17): video-studio's mix.py, mask_scan.py, music_map.py and music_vocals.py ─────
+
+const word = z.object({ w: z.string(), s: z.number(), e: z.number() });
+export const mixInputSchema = z.object({
+  clock: z.object({
+    fps: z.int().positive(),
+    lines: z.array(
+      z.object({
+        id: z.string(),
+        start: z.number().nonnegative(),
+        duration: z.number().positive(),
+        sourceStart: z.number().nonnegative(),
+        words: z.array(word),
+      }),
+    ),
+    title: z.object({ startF: z.int(), endF: z.int() }).nullable().optional(),
+    cues: z.array(z.object({ name: z.string(), frame: z.int() })).optional(),
+    totalFrames: z.int().positive(),
+  }),
+  narration: z.string(),
+  sfxCues: z.record(z.string(), z.unknown()).optional(),
+  musicCues: z.record(z.string(), z.unknown()).nullable().optional(),
+  sounds: z.record(z.string(), z.object({ path: z.string(), meta: z.record(z.string(), z.unknown()).optional() })), // prettier-ignore
+  music: z.record(z.string(), z.string()),
+  outDir: z.string(),
+  mux: z.string().optional(),
+});
+export const mixOutputSchema = z.object({
+  wav: z.string(),
+  stems: z.record(z.string(), z.string()),
+  lufs: z.number(),
+  tp: z.number(),
+  duration: z.number(),
+  report: z.array(
+    z.object({ t: z.number(), kind: z.string(), sound: z.string(), cue: z.string(), lvl: z.number(), peak: z.number() }), // prettier-ignore
+  ),
+  meta: z.record(z.string(), z.record(z.string(), z.unknown())),
+  masking: z.object({
+    speechWindows: z.int(),
+    sfxClosePct: z.number(),
+    sfxWorst: z.array(z.object({ t: z.number(), gap: z.number() })),
+    musicUnder: z.array(z.number()).optional(),
+  }),
+  warnings: z.array(z.string()),
+  mux: z.string().optional(),
+});
+export const soundAnalyseInputSchema = z.object({
+  files: z.array(
+    z.object({ name: z.string(), path: z.string(), kind: z.enum(["sfx", "music"]), vocals: z.boolean().optional() }), // prettier-ignore
+  ),
+  device: z.enum(["cuda", "cpu"]).optional(),
+});
+export const soundAnalyseOutputSchema = z.object({
+  files: z.array(
+    z.object({ name: z.string(), kind: z.enum(["sfx", "music"]), meta: z.record(z.string(), z.unknown()) }), // prettier-ignore
+  ),
+});
+
 export const TOOL_SCHEMAS = {
   video_studio: {
     input: z.object({
@@ -265,6 +324,22 @@ export const TOOL_SCHEMAS = {
   voice_build: { input: voiceBuildInputSchema, output: voiceBuildOutputSchema },
   align: { input: alignInputSchema, output: alignOutputSchema },
   selftest: { input: selftestInputSchema, output: selftestOutputSchema },
+  render_qc: {
+    input: z.object({
+      master: z.string(),
+      mix: z.string(),
+      frames: z.int().positive(),
+      fps: z.int().positive(),
+      width: z.int().positive(),
+      height: z.int().positive(),
+      joins: z.array(z.int()),
+      labels: z.array(z.object({ text: z.string(), frame: z.int() })),
+      lines: z.array(z.object({ text: z.string(), start: z.number(), end: z.number() })),
+    }),
+    output: z.object({ checks: z.array(checkSchema) }),
+  },
+  mix: { input: mixInputSchema, output: mixOutputSchema },
+  sound_analyse: { input: soundAnalyseInputSchema, output: soundAnalyseOutputSchema },
 } as const;
 export type ToolName = keyof typeof TOOL_SCHEMAS;
 export type ToolInput<T extends ToolName> = z.input<(typeof TOOL_SCHEMAS)[T]["input"]>;

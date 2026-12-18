@@ -27,7 +27,12 @@ const worker = await startWorker({
     db,
     keyring,
     localUrls: { ollama: env.OLLAMA_URL, lmstudio: env.LMSTUDIO_URL },
-    files: { dataDir: pipelineConfig(env).dataDir, chrome: env.ANIMATRIX_CHROME || null },
+    files: {
+      dataDir: pipelineConfig(env).dataDir,
+      chrome: env.ANIMATRIX_CHROME || null,
+      python: env.PIPELINE_PYTHON,
+      pipelineDir: pipelineConfig(env).dir,
+    },
   },
   tts: {
     pipeline: pipelineConfig(env),
