@@ -5,6 +5,7 @@ import {
   Clapperboard,
   Cpu,
   Film,
+  HardDrive,
   House,
   Library,
   ListOrdered,
@@ -23,6 +24,7 @@ export interface NavItem {
     | "/jobs"
     | "/providers"
     | "/brand"
+    | "/storage"
     | "/settings";
   label: string;
   icon: LucideIcon;
@@ -64,6 +66,12 @@ export const NAV_GROUPS: NavItem[][] = [
       keywords: ["models", "llm", "tts", "keys"],
     },
     { to: "/brand", label: "Brand kit", icon: Palette, keywords: ["logo", "colours", "fonts"] },
+    {
+      to: "/storage",
+      label: "Storage",
+      icon: HardDrive,
+      keywords: ["disk", "space", "files", "delete", "clean up"],
+    },
     { to: "/settings", label: "Settings", icon: Settings, keywords: ["theme", "preferences"] },
   ],
 ];

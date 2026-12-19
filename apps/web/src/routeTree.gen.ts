@@ -19,6 +19,7 @@ import { Route as ProvidersRouteImport } from './routes/providers'
 import { Route as QueueRouteImport } from './routes/queue'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as SpeechRouteImport } from './routes/speech'
+import { Route as StorageRouteImport } from './routes/storage'
 import { Route as AnimationClipIdRouteImport } from './routes/animation_.$clipId'
 import { Route as ProjectsProjectIdRouteImport } from './routes/projects_.$projectId'
 import { Route as SpeechSpeechIdRouteImport } from './routes/speech_.$speechId'
@@ -73,6 +74,11 @@ const SpeechRoute = SpeechRouteImport.update({
   path: '/speech',
   getParentRoute: () => rootRouteImport,
 } as any)
+const StorageRoute = StorageRouteImport.update({
+  id: '/storage',
+  path: '/storage',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AnimationClipIdRoute = AnimationClipIdRouteImport.update({
   id: '/animation_/$clipId',
   path: '/animation/$clipId',
@@ -100,6 +106,7 @@ export interface FileRoutesByFullPath {
   '/queue': typeof QueueRoute
   '/settings': typeof SettingsRoute
   '/speech': typeof SpeechRoute
+  '/storage': typeof StorageRoute
   '/animation/$clipId': typeof AnimationClipIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/speech/$speechId': typeof SpeechSpeechIdRoute
@@ -115,6 +122,7 @@ export interface FileRoutesByTo {
   '/queue': typeof QueueRoute
   '/settings': typeof SettingsRoute
   '/speech': typeof SpeechRoute
+  '/storage': typeof StorageRoute
   '/animation/$clipId': typeof AnimationClipIdRoute
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/speech/$speechId': typeof SpeechSpeechIdRoute
@@ -131,6 +139,7 @@ export interface FileRoutesById {
   '/queue': typeof QueueRoute
   '/settings': typeof SettingsRoute
   '/speech': typeof SpeechRoute
+  '/storage': typeof StorageRoute
   '/animation_/$clipId': typeof AnimationClipIdRoute
   '/projects_/$projectId': typeof ProjectsProjectIdRoute
   '/speech_/$speechId': typeof SpeechSpeechIdRoute
@@ -148,6 +157,7 @@ export interface FileRouteTypes {
     | '/queue'
     | '/settings'
     | '/speech'
+    | '/storage'
     | '/animation/$clipId'
     | '/projects/$projectId'
     | '/speech/$speechId'
@@ -163,6 +173,7 @@ export interface FileRouteTypes {
     | '/queue'
     | '/settings'
     | '/speech'
+    | '/storage'
     | '/animation/$clipId'
     | '/projects/$projectId'
     | '/speech/$speechId'
@@ -178,6 +189,7 @@ export interface FileRouteTypes {
     | '/queue'
     | '/settings'
     | '/speech'
+    | '/storage'
     | '/animation_/$clipId'
     | '/projects_/$projectId'
     | '/speech_/$speechId'
@@ -194,6 +206,7 @@ export interface RootRouteChildren {
   QueueRoute: typeof QueueRoute
   SettingsRoute: typeof SettingsRoute
   SpeechRoute: typeof SpeechRoute
+  StorageRoute: typeof StorageRoute
   AnimationClipIdRoute: typeof AnimationClipIdRoute
   ProjectsProjectIdRoute: typeof ProjectsProjectIdRoute
   SpeechSpeechIdRoute: typeof SpeechSpeechIdRoute
@@ -271,6 +284,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SpeechRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/storage': {
+      id: '/storage'
+      path: '/storage'
+      fullPath: '/storage'
+      preLoaderRoute: typeof StorageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/animation_/$clipId': {
       id: '/animation_/$clipId'
       path: '/animation/$clipId'
@@ -306,6 +326,7 @@ const rootRouteChildren: RootRouteChildren = {
   QueueRoute: QueueRoute,
   SettingsRoute: SettingsRoute,
   SpeechRoute: SpeechRoute,
+  StorageRoute: StorageRoute,
   AnimationClipIdRoute: AnimationClipIdRoute,
   ProjectsProjectIdRoute: ProjectsProjectIdRoute,
   SpeechSpeechIdRoute: SpeechSpeechIdRoute,

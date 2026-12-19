@@ -21,3 +21,4 @@ export * from "./styleframes";
 export * from "./clip";
 export * from "./speech";
 export * from "./library";
+export * from "./disk";

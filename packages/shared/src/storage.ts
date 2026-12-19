@@ -66,6 +66,19 @@ export class LocalStorage {
     await rm(this.path(key), { force: true });
   }
 
+  /** The folders and files directly inside a folder key ([] if it doesn't exist). */
+  async children(key: string): Promise<{ name: string; dir: boolean }[]> {
+    const dir = key ? this.path(key) : this.root;
+    const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+    return entries.map((e) => ({ name: e.name, dir: e.isDirectory() }));
+  }
+
+  /** Size and last change of a file key, or null when it isn't there. */
+  async fileInfo(key: string): Promise<{ bytes: number; modified: Date } | null> {
+    const s = await lstat(this.path(key)).catch(() => null);
+    return s?.isFile() ? { bytes: s.size, modified: s.mtime } : null;
+  }
+
   /** Bytes under a folder key (0 if it doesn't exist). Links aren't followed. */
   async folderSize(key: string): Promise<number> {
     const walk = async (dir: string): Promise<number> => {
