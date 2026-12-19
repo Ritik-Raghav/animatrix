@@ -133,7 +133,7 @@ export async function generateSound(
     soundAssetMetaSchema.parse(assets.find((a) => a.id === l.assetId)!.meta);
   const fresh = library.filter((l) => {
     const meta = picked(l);
-    return meta.origin.startsWith("https://") && (!Object.keys(l.meta).length || (l.kind === "music" && !meta.vocals)); // prettier-ignore
+    return (meta.origin.startsWith("https://") || meta.origin === "upload") && (!Object.keys(l.meta).length || (l.kind === "music" && !meta.vocals)); // prettier-ignore
   });
   if (fresh.length) {
     progress.phase(`Measuring ${fresh.length} new ${fresh.length === 1 ? "sound" : "sounds"}`, 1, 3, 30 * fresh.length); // prettier-ignore

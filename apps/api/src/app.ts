@@ -11,6 +11,7 @@ import { aiRouter, type AiRouteDeps } from "./modules/ai/routes";
 import { projectsRouter, type ProjectRouteDeps } from "./modules/projects/routes";
 import { clipsRouter } from "./modules/clips/routes";
 import { speechRouter } from "./modules/speech/routes";
+import { libraryRouter } from "./modules/library/routes";
 import { voiceRouter, type VoiceRouteDeps } from "./modules/voice/routes";
 
 export interface AppDeps {
@@ -85,6 +86,7 @@ export function createApp(deps: AppDeps): Express {
   if (deps.projects) {
     api.use(projectsRouter({ ...deps.projects, mode: deps.mode }));
     api.use(clipsRouter({ ...deps.projects, mode: deps.mode }));
+    api.use(libraryRouter({ ...deps.projects, mode: deps.mode }));
     if (deps.projects.enqueueSpeech)
       api.use(
         speechRouter({ ...deps.projects, enqueue: deps.projects.enqueueSpeech, mode: deps.mode }),
