@@ -31,7 +31,7 @@ import {
   readSound,
   type LibrarySound,
   type MixResult,
-} from "@animatrix/renderer";
+} from "../renderer";
 import { z } from "zod";
 import { JobFailure, stageChain } from "./llm";
 import type { AnimationDeps } from "./animation";

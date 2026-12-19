@@ -29,7 +29,7 @@ import {
   silentWav,
   typecheck,
   type WorkspaceInput,
-} from "@animatrix/renderer";
+} from "../renderer";
 import { UnrecoverableError } from "bullmq";
 import { withGpuLock } from "../gpu-lock";
 import { jobProgress, type Progress } from "../progress";

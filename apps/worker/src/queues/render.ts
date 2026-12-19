@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { cp, mkdir, readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { audit, bundleWorkspace, prepareWorkspace, renderMaster } from "@animatrix/renderer";
+import { audit, bundleWorkspace, prepareWorkspace, renderMaster } from "../renderer";
 import { LocalStorage } from "@animatrix/shared/storage";
 import {
   animationBatches,

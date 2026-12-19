@@ -31,7 +31,7 @@ import {
   preview,
   typecheck,
   type WorkspaceInput,
-} from "@animatrix/renderer";
+} from "../renderer";
 import { z } from "zod";
 import { JobFailure, stageChain, type LlmProcessorDeps } from "./llm";
 import { noProgress, type Progress } from "../progress";
