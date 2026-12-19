@@ -73,6 +73,8 @@ jobs:
       - name: Start the stack
         run: docker compose -f infra/docker-compose.yml up -d --build --wait
       - run: bunx playwright install --with-deps chromium
+      # The Publishing kit stub draws real covers with kit.py: Pillow and DejaVu
+      - run: sudo apt-get install -y python3-pil fonts-dejavu-core
       - name: Run Playwright
         run: bun run test:e2e
         env:
