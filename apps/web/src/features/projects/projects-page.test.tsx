@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { renderWithApp } from "@/test/render";
 import { studioService } from "../home/use-studio";
-import { SAMPLE_OVERVIEW } from "../home/sample-studio-service";
 import { ProjectsPage } from "./projects-page";
 
 afterEach(() => vi.restoreAllMocks());
@@ -34,13 +33,23 @@ it("F06-T07: opens the selected project's decisions with the keyboard", async ()
 });
 
 it("F06-T07: retries a failed load and offers the composer for an empty library", async () => {
-  vi.spyOn(studioService, "getOverview")
+  vi.spyOn(studioService, "getProjects")
     .mockRejectedValueOnce(new Error("offline"))
-    .mockResolvedValueOnce({ ...SAMPLE_OVERVIEW, projects: [] });
+    .mockResolvedValueOnce({ isSample: true, projects: [], checkpoints: [], total: 0, all: 0, months: [], steps: [] }); // prettier-ignore
   renderWithApp(<ProjectsPage />);
   await userEvent.click(await screen.findByText("Try again"));
   expect(await screen.findByRole("link", { name: "Start your first video" })).toHaveAttribute(
     "href",
     "/",
+  );
+});
+
+it("F06-T07: asks the backend for one page at a time, filtered", async () => {
+  const spy = vi.spyOn(studioService, "getProjects");
+  const user = userEvent.setup();
+  renderWithApp(<ProjectsPage />);
+  await user.selectOptions(await screen.findByLabelText("Project status"), "waiting");
+  expect(spy).toHaveBeenLastCalledWith(
+    expect.objectContaining({ page: 1, pageSize: 20, status: "waiting", sort: "recent" }),
   );
 });

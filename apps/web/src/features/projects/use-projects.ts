@@ -1,56 +1,59 @@
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { STEPS } from "@animatrix/shared";
+import { STEPS, type ProjectsQuery } from "@animatrix/shared";
 import { usePage } from "@/lib/use-page";
-import { useStudioOverview } from "../home/use-studio";
+import { studioService } from "../home/use-studio";
 
 export const PROJECTS_PAGE_SIZE = 20;
 
 const initial = { query: "", status: "", step: "", month: "", sort: "recent" };
 
+/**
+ * The Projects page: filters, order and paging run in the backend, a page at a time. The
+ * page is kept in the address; changing a filter starts again from page 1.
+ */
 export function useProjects() {
-  const overview = useStudioOverview();
   const [filters, setFilters] = useState(initial);
   const [selectedId, select] = useState<string | null>(null);
   const [page, setPage] = usePage();
-  const projects = overview.data?.projects ?? [];
-  const visible = projects
-    .filter(
-      (p) =>
-        p.title.toLowerCase().includes(filters.query.trim().toLowerCase()) &&
-        (!filters.status || filters.status === p.status) &&
-        (!filters.step || filters.step === p.step) &&
-        p.updatedAt.startsWith(filters.month),
-    )
-    .sort((a, b) => {
-      const byDate = b.updatedAt.localeCompare(a.updatedAt);
-      const title = a.title.localeCompare(b.title);
-      if (filters.sort === "title") return title || a.id.localeCompare(b.id);
-      return (filters.sort === "oldest" ? -byDate : byDate) || title || a.id.localeCompare(b.id);
-    });
-  const pages = Math.max(1, Math.ceil(visible.length / PROJECTS_PAGE_SIZE));
-  const current = Math.min(page, pages);
-  const paged = visible.slice((current - 1) * PROJECTS_PAGE_SIZE, current * PROJECTS_PAGE_SIZE);
+  const query = {
+    page,
+    pageSize: PROJECTS_PAGE_SIZE,
+    q: filters.query.trim(),
+    status: filters.status || undefined,
+    step: filters.step || undefined,
+    month: filters.month || undefined,
+    sort: filters.sort,
+  } as ProjectsQuery;
+  const list = useQuery({
+    queryKey: ["studio", "projects", query],
+    queryFn: () => studioService.getProjects(query),
+    placeholderData: keepPreviousData,
+  });
+  const data = list.data;
+  const paged = data?.projects ?? [];
   // The preview follows the page: the chosen project if it's on it, else the page's first.
   const selected = paged.find((p) => p.id === selectedId) ?? paged[0];
-  const checkpoints = overview.data?.checkpoints.filter((c) => c.projectId === selected?.id) ?? [];
-  const months = [...new Set(projects.map((p) => p.updatedAt.slice(0, 7)))].sort().reverse();
-  const steps = STEPS.filter((s) => projects.some((p) => p.step === s.kind));
+  const checkpoints = data?.checkpoints.filter((c) => c.projectId === selected?.id) ?? [];
+  const steps = STEPS.filter((s) => data?.steps.includes(s.kind));
   function update(field: keyof typeof initial, value: string) {
     setFilters((previous) => ({ ...previous, [field]: value }));
     setPage(1);
   }
   return {
-    overview,
-    projects,
-    visible,
+    list,
+    /** Every project, whatever the filters. */
+    all: data?.all ?? 0,
+    /** Projects matching the filters, across all pages. */
+    total: data?.total ?? 0,
     paged,
-    page: current,
+    page,
     setPage,
     selected,
     select,
     selectedId,
     checkpoints,
-    months,
+    months: data?.months ?? [],
     steps,
     filters,
     update,

@@ -157,42 +157,42 @@ function subscribe(listener: () => void) {
 export function ProjectsPage() {
   const split = useSyncExternalStore(subscribe, () => wide.matches);
   const model = useProjects();
-  const { overview, projects, visible, paged, page, setPage, selected, selectedId, select, checkpoints, reset } = model; // prettier-ignore
+  const { list, all, total, paged, page, setPage, selected, selectedId, select, checkpoints, reset } = model; // prettier-ignore
   const preview = selected && (
-    <Preview live={!overview.data?.isSample} project={selected} checkpoints={checkpoints} />
+    <Preview live={!list.data?.isSample} project={selected} checkpoints={checkpoints} />
   );
   return (
     <Page>
       <PageHeader
         title="Projects"
-        description={overview.data?.isSample ? "Sample data" : undefined}
+        description={list.data?.isSample ? "Sample data" : undefined}
         actions={
           <Button asChild variant="primary" className="h-11 md:h-9 pointer-coarse:h-11">
             <Link to="/">
               <Plus aria-hidden strokeWidth={1.5} />
-              {overview.data && !projects.length ? "Start your first video" : "Start a video"}
+              {list.data && !all ? "Start your first video" : "Start a video"}
             </Link>
           </Button>
         }
       />
-      {overview.isPending ? (
+      {list.isPending ? (
         <div role="status" aria-label="Loading projects" className="grid gap-4">
           <Skeleton className="h-10" />
           <Skeleton className="h-24" />
           <Skeleton className="h-24" />
         </div>
-      ) : overview.isError ? (
+      ) : list.isError ? (
         <div role="alert" className="grid justify-items-start gap-3">
           <p>Projects couldn’t load.</p>
-          <Button onClick={() => void overview.refetch()}>Try again</Button>
+          <Button onClick={() => void list.refetch()}>Try again</Button>
         </div>
-      ) : !projects.length ? (
+      ) : !all ? (
         <p>Your videos will appear here once you start a project.</p>
       ) : (
         <>
           <Filters model={model} />
           <p role="status" className="my-4 type-label tabular-nums text-text-2">
-            {visible.length} {visible.length === 1 ? "project" : "projects"}
+            {total} {total === 1 ? "project" : "projects"}
           </p>
           {!selected ? (
             <div className="grid justify-items-start gap-4 border-t border-rule py-6">
@@ -262,7 +262,7 @@ export function ProjectsPage() {
                 label="Project pages"
                 page={page}
                 pageSize={PROJECTS_PAGE_SIZE}
-                total={visible.length}
+                total={total}
                 onPage={setPage}
               />
               {split && preview}

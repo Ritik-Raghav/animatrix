@@ -1,8 +1,10 @@
 import {
   pitchesContentSchema,
+  projectPageSchema,
   STEPS,
   studioSchema,
   topicItemSchema,
+  type ProjectsQuery,
   type ProjectView,
   type Studio,
   type StepView,
@@ -13,7 +15,7 @@ import { storage } from "@/lib/storage";
 import { browserQueue } from "./sample-studio-service";
 import type { StudioService } from "./studio-service";
 import { SCENE_TEMPLATES } from "./templates";
-import type { Checkpoint, ProjectSummary, StudioOverview } from "./types";
+import type { Checkpoint, ProjectSummary, ProjectsPage, StudioOverview } from "./types";
 
 const W = "/api/v1/workspaces/current";
 const LABEL = Object.fromEntries(STEPS.map((s) => [s.kind, s.label]));
@@ -66,18 +68,22 @@ function checkpoints(p: ProjectView): Checkpoint[] {
   });
 }
 
+function summarize(p: ProjectView): ProjectSummary {
+  return {
+    id: p.id,
+    title: p.title,
+    step: p.currentStep,
+    ...statusOf(p),
+    runtime: null,
+    artwork: "draft",
+    updatedAt: p.updatedAt.slice(0, 10),
+  };
+}
+
 export function toOverview(studio: Studio): StudioOverview {
   return {
     isSample: false,
-    projects: studio.projects.map((p) => ({
-      id: p.id,
-      title: p.title,
-      step: p.currentStep,
-      ...statusOf(p),
-      runtime: null,
-      artwork: "draft",
-      updatedAt: p.updatedAt.slice(0, 10),
-    })),
+    projects: studio.projects.map(summarize),
     checkpoints: studio.projects.flatMap(checkpoints),
     queue: studio.queue.map((t) => ({ id: t.id, title: t.title, hook: t.hook })),
     activity: studio.activity.map((a) => ({
@@ -101,6 +107,9 @@ const queueReply = z.object({ queue: z.array(topicItemSchema) });
  */
 export function apiStudioService(): StudioService {
   let last: Studio | null = null;
+  /** Projects seen on Home or the Projects page, so a decision can send back its version. */
+  const seen = new Map<string, ProjectView>();
+  const remember = (projects: ProjectView[]) => projects.forEach((p) => seen.set(p.id, p));
 
   async function load(): Promise<StudioOverview> {
     last = await apiGet(`${W}/studio`, studioSchema);
@@ -112,11 +121,29 @@ export function apiStudioService(): StudioService {
         await apiSend("POST", `${W}/topic-queue`, queueReply, { title: t.title, hook: t.hook });
       if (topics.length) last = await apiGet(`${W}/studio`, studioSchema);
     }
+    remember(last.projects);
     return toOverview(last);
   }
 
+  async function projects(query: ProjectsQuery): Promise<ProjectsPage> {
+    const params = new URLSearchParams();
+    for (const [k, v] of Object.entries(query) as [string, string | number | undefined][])
+      if (v !== undefined && v !== "") params.set(k, String(v));
+    const page = await apiGet(`${W}/projects?${params.toString()}`, projectPageSchema);
+    remember(page.projects);
+    return {
+      isSample: false,
+      projects: page.projects.map(summarize),
+      checkpoints: page.projects.flatMap(checkpoints),
+      total: page.total,
+      all: page.all,
+      months: page.months,
+      steps: page.steps,
+    };
+  }
+
   function stepOf(stepId: string) {
-    for (const p of last?.projects ?? []) {
+    for (const p of seen.values()) {
       const s = p.steps.find((x) => x.id === stepId);
       if (s) return { project: p, step: s };
     }
@@ -125,6 +152,7 @@ export function apiStudioService(): StudioService {
 
   return {
     getOverview: load,
+    getProjects: projects,
     async update(change) {
       if (change.type === "order")
         await apiSend("PUT", `${W}/topic-queue/order`, queueReply, { ids: change.ids });

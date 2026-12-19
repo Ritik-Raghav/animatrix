@@ -1,8 +1,8 @@
+import { projectsQuerySchema, STEPS, type ProjectsQuery } from "@animatrix/shared";
 import { z } from "zod";
 import { storage } from "@/lib/storage";
-import type { ActivityEvent } from "./types";
+import type { ActivityEvent, ProjectsPage, StudioOverview } from "./types";
 import type { StudioService } from "./studio-service";
-import type { StudioOverview } from "./types";
 import { SCENE_TEMPLATES } from "./templates";
 
 /**
@@ -283,8 +283,39 @@ function overview(edits: Edits): StudioOverview {
   return { ...sample, projects, checkpoints, queue, activity: [...activity, ...sample.activity] };
 }
 
+/** The Projects page from sample data: the same filters, order and paging as the API. */
+function projectsPage(data: StudioOverview, query: ProjectsQuery): ProjectsPage {
+  const { page, pageSize, q, status, step, month, sort } = projectsQuerySchema.parse(query);
+  const text = q.toLowerCase();
+  const matching = data.projects
+    .filter(
+      (p) =>
+        (!text || p.title.toLowerCase().includes(text)) &&
+        (!status || p.status === status) &&
+        (!step || p.step === step) &&
+        (!month || p.updatedAt.startsWith(month)),
+    )
+    .sort((a, b) => {
+      const byDate = b.updatedAt.localeCompare(a.updatedAt);
+      const title = a.title.localeCompare(b.title);
+      if (sort === "title") return title || a.id.localeCompare(b.id);
+      return (sort === "oldest" ? -byDate : byDate) || title || a.id.localeCompare(b.id);
+    });
+  const projects = matching.slice((page - 1) * pageSize, page * pageSize);
+  return {
+    isSample: true,
+    projects,
+    checkpoints: data.checkpoints.filter((c) => projects.some((p) => p.id === c.projectId)),
+    total: matching.length,
+    all: data.projects.length,
+    months: [...new Set(data.projects.map((p) => p.updatedAt.slice(0, 7)))].sort().reverse(),
+    steps: STEPS.filter((s) => data.projects.some((p) => p.step === s.kind)).map((s) => s.kind),
+  };
+}
+
 export const sampleStudioService: StudioService = {
   getOverview: () => Promise.resolve(overview(readEdits())),
+  getProjects: (query) => Promise.resolve(projectsPage(overview(readEdits()), query)),
   async update(change) {
     const edits = readEdits();
     const queue = storedTopics(edits);

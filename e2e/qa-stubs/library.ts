@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { libraryItemSchema, pageLibrary } from "../../packages/shared/src/library.ts";
 import type { Page } from "@playwright/test";
 
 /** A library with music, effects, a flagged track, a narration and a master. Route: /assets */
@@ -127,7 +128,11 @@ export default async function stub(
   await page.route("**/api/v1/workspaces/current/events", (route) =>
     route.fulfill({ status: 200, contentType: "text/event-stream", body: "retry: 60000\n\n" }),
   );
-  await page.route(`**${W}/library`, (route) => route.fulfill({ json: { items } }));
+  // Filters and pages like the API, from the same function.
+  await page.route(new RegExp(`${W}/library(\\?.*)?$`), (route) => {
+    const params = Object.fromEntries(new URL(route.request().url()).searchParams);
+    return route.fulfill({ json: pageLibrary(libraryItemSchema.array().parse(items), params) });
+  });
   await page.route(/\/(library\/sounds\/[^/]+\/file|voice\/audio|render\/media)/, (route) =>
     route.fulfill({ status: 200, contentType: "audio/mp4", body: audio }),
   );

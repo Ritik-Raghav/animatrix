@@ -218,6 +218,42 @@ export const pageQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(100).default(25),
 });
 export type PageQuery = z.infer<typeof pageQuerySchema>;
+/** Filters and order for the Projects page. Status is where the project stands for you. */
+export const PROJECT_SORTS = ["recent", "oldest", "title"] as const;
+export const projectsQuerySchema = pageQuerySchema.extend({
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+  q: z.string().trim().max(200).default(""),
+  status: z.enum(["in_progress", "waiting", "ready", "published"]).optional(),
+  step: z.enum(STEP_KINDS).optional(),
+  /** "2026-12": last updated in that month. */
+  month: z
+    .string()
+    .regex(/^\d{4}-\d{2}$/)
+    .optional(),
+  sort: z.enum(PROJECT_SORTS).default("recent"),
+});
+export type ProjectsQuery = z.input<typeof projectsQuerySchema>;
+export const projectPageSchema = z.object({
+  projects: z.array(projectViewSchema),
+  /** Projects matching the filters, across all pages. */
+  total: z.number().int(),
+  /** Every active project, whatever the filters. */
+  all: z.number().int(),
+  /** Months and steps that active projects have, for the filter menus. */
+  months: z.array(z.string()),
+  steps: z.array(z.enum(STEP_KINDS)),
+});
+export type ProjectPage = z.infer<typeof projectPageSchema>;
+
+/** Waiting when a step needs you (a draft to review, or one that failed); else in progress. */
+export function projectStatus(
+  steps: readonly { state: (typeof STEP_STATES)[number] }[],
+): "waiting" | "in_progress" {
+  return steps.some((s) => s.state === "awaiting_review" || s.state === "failed")
+    ? "waiting"
+    : "in_progress";
+}
+
 export const jobPageSchema = z.object({
   jobs: z.array(jobListItemSchema),
   /** Every job matching the filter, across all pages. */

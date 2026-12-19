@@ -28,6 +28,9 @@ import {
   rewriteInputSchema,
   spellInputSchema,
   pageQuerySchema,
+  projectsQuerySchema,
+  projectStatus,
+  currentStep,
   CLI_PROVIDERS,
   createProjectBodySchema,
   initialStates,
@@ -288,14 +291,48 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
 
   // ─── Projects ────────────────────────────────────────────────────────────
 
+  // The Projects page, a page at a time: filters and order run here on a light list (titles,
+  // dates and step states), and only the page's projects load in full.
   router.get("/workspaces/:workspaceId/projects", async (req, res) => {
     const workspaceId = workspaceOf(req);
-    const rows = await db.project.findMany({
-      where: { workspaceId, deletedAt: null },
-      include: projectInclude,
-      orderBy: { updatedAt: "desc" },
+    const query = projectsQuerySchema.parse(req.query);
+    const light = await db.project.findMany({
+      where: { workspaceId, deletedAt: null, status: "active" },
+      select: { id: true, title: true, updatedAt: true, steps: { select: { kind: true, state: true } } }, // prettier-ignore
     });
-    res.set("Cache-Control", "no-store").json({ projects: rows.map(toProjectView) });
+    const rows = light.map((p) => ({
+      ...p,
+      day: p.updatedAt.toISOString().slice(0, 10),
+      step: currentStep(p.steps),
+      status: projectStatus(p.steps),
+    }));
+    const q = query.q.toLowerCase();
+    const matching = rows
+      .filter(
+        (p) =>
+          (!q || p.title.toLowerCase().includes(q)) &&
+          (!query.status || p.status === query.status) &&
+          (!query.step || p.step === query.step) &&
+          (!query.month || p.day.startsWith(query.month)),
+      )
+      .sort((a, b) => {
+        const byDate = b.day.localeCompare(a.day);
+        const title = a.title.localeCompare(b.title);
+        if (query.sort === "title") return title || a.id.localeCompare(b.id);
+        return (query.sort === "oldest" ? -byDate : byDate) || title || a.id.localeCompare(b.id);
+      });
+    const ids = matching
+      .slice((query.page - 1) * query.pageSize, query.page * query.pageSize)
+      .map((p) => p.id);
+    const full = await db.project.findMany({ where: { id: { in: ids } }, include: projectInclude });
+    const byId = new Map(full.map((p) => [p.id, p]));
+    res.set("Cache-Control", "no-store").json({
+      projects: ids.flatMap((id) => (byId.has(id) ? [toProjectView(byId.get(id)!)] : [])),
+      total: matching.length,
+      all: rows.length,
+      months: [...new Set(rows.map((p) => p.day.slice(0, 7)))].sort().reverse(),
+      steps: STEP_KINDS.filter((k) => rows.some((p) => p.step === k)),
+    });
   });
 
   router.post("/workspaces/:workspaceId/projects", async (req, res) => {

@@ -169,4 +169,27 @@ describe("the library against real Postgres (F24)", () => {
     const back = libraryViewSchema.parse((await add(server, { role: "music", title: "Calm Pad 2", creator: "Me", page: "https://pixabay.com/music/calm/", licence: "pixabay", checked: "1" }, tone(330)).expect(201)).body); // prettier-ignore
     expect(back.items.map((i) => [i.id, i.title])).toEqual([[pad.id, "Calm Pad 2"]]);
   });
+
+  it("searches, filters and pages on the server, with counts and the licence menu", async () => {
+    await asset("whoosh", "sfx", { title: "Whoosh", creator: "LordSonny", page: "https://pixabay.com/sound-effects/whoosh/", licence: "pixabay", attribution: "" }); // prettier-ignore
+    await asset("rain", "sfx", { title: "Rain", creator: "Ana", page: "https://pixabay.com/sound-effects/rain/", licence: "pixabay", attribution: "" }); // prettier-ignore
+    await asset("night-drive", "music", { title: "Night Drive", creator: "Someone", page: "https://x.test/", licence: "cc-by", attribution: "" }); // prettier-ignore
+    const server = app();
+    const get = async (q: string) =>
+      libraryViewSchema.parse((await request(server).get(`${W}?${q}`).expect(200)).body);
+    const all = await get("");
+    expect(all).toMatchObject({
+      total: 3,
+      all: 3,
+      counts: { music: 1, sfx: 2, voice: 0, video: 0 },
+    });
+    expect(all.licences.map((l) => l.id).sort()).toEqual(["cc-by", "pixabay"]);
+    const effects = await get("type=sfx&pageSize=1&page=2");
+    expect(effects).toMatchObject({ total: 2, all: 3, counts: { sfx: 2, music: 0 } });
+    expect(effects.items).toHaveLength(1);
+    expect((await get("q=lordsonny")).items.map((i) => i.title)).toEqual(["Whoosh"]);
+    expect((await get("licence=cc-by")).items.map((i) => i.title)).toEqual(["Night Drive"]);
+    expect((await get("licence=studio")).total).toBe(0);
+    await request(server).get(`${W}?type=pictures`).expect(422);
+  });
 });

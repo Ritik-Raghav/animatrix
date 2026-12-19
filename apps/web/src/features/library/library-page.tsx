@@ -7,7 +7,8 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { MoreHorizontal, Pause, Play, Plus, Search } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useDeferredSearch } from "@/lib/use-deferred-search";
 import { toast } from "sonner";
 import { Page, PageHeader } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -25,9 +26,9 @@ import { cn } from "@/lib/cn";
 import { Pagination } from "@/components/pagination";
 import { usePage } from "@/lib/use-page";
 import { AddSoundDialog } from "./add-sound-dialog";
-import { libraryQuery, useRemoveSound } from "./library-api";
+import { LIBRARY_PAGE_SIZE, libraryQuery, useRemoveSound } from "./library-api";
 
-const PAGE = 50;
+const PAGE = LIBRARY_PAGE_SIZE;
 const field =
   "h-11 md:h-9 pointer-coarse:h-11 min-w-0 rounded-control border border-rule-strong bg-panel-2 px-3 text-13 text-text";
 /** Short effects in seconds ("0.4 s"), longer sounds as minutes ("1:05"). */
@@ -60,9 +61,9 @@ const NOUN: Record<LibraryType, [string, string]> = {
 };
 
 /** "41 music tracks, 184 sound effects and 2 narrations." */
-function summary(items: LibraryItem[]) {
+function summary(counts: Record<LibraryType, number>) {
   const parts = LIBRARY_TYPES.flatMap((t) => {
-    const n = items.filter((i) => i.type === t).length;
+    const n = counts[t] ?? 0;
     return n ? [`${n.toLocaleString("en-GB")} ${NOUN[t][n === 1 ? 0 : 1]}`] : [];
   });
   if (!parts.length) return "";
@@ -197,7 +198,6 @@ function Row({
 
 /** The library (F24): sounds with their licences and where they're used, and what the studio made. */
 export function LibraryPage() {
-  const library = useQuery(libraryQuery);
   const remove = useRemoveSound();
   const [type, setType] = useState<"all" | LibraryType>("all");
   const [query, setQuery] = useState("");
@@ -209,29 +209,19 @@ export function LibraryPage() {
   const [playing, setPlaying] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const audio = useRef<HTMLAudioElement>(null);
-
-  const items = useMemo(() => library.data ?? [], [library.data]);
-  const licences = useMemo(
-    () =>
-      [...new Map(items.flatMap((i) => (i.licence ? [[i.licence.id, i.licence.label] as const] : []))).entries()].sort((a, b) => a[1].localeCompare(b[1])), // prettier-ignore
-    [items],
-  );
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return items.filter(
-      (i) =>
-        (type === "all" || i.type === type) &&
-        (!licence ||
-          (licence === "attention"
-            ? Boolean(i.licence?.problem || i.vocals)
-            : licence === "studio"
-              ? !i.licence
-              : i.licence?.id === licence)) && // prettier-ignore
-        (!q || `${i.title} ${i.byline} ${i.licence?.label ?? ""}`.toLowerCase().includes(q)),
-    );
-  }, [items, type, licence, query]);
-
-  const current = Math.min(page, Math.max(1, Math.ceil(filtered.length / PAGE)));
+  // Search as you type, but ask the API once typing pauses.
+  const q = useDeferredSearch(query.trim());
+  const library = useQuery(libraryQuery({ page, q, type, licence }));
+  const view = library.data;
+  const items = view?.items ?? [];
+  const licences = view?.licences ?? [];
+  const total = view?.total ?? 0;
+  const filtering = Boolean(q || licence || type !== "all");
+  // A page past the end (after a filter or a removal) shows the last page instead.
+  const last = Math.max(1, Math.ceil(total / PAGE));
+  useEffect(() => {
+    if (view && page > last) setPage(last);
+  }, [view, page, last, setPage]);
 
   const play = (item: LibraryItem) => {
     if (item.type === "video") return setVideo(item);
@@ -321,7 +311,7 @@ export function LibraryPage() {
           <option value="">Any licence</option>
           <option value="attention">Needs attention</option>
           <option value="studio">Made in the studio</option>
-          {licences.map(([id, label]) => (
+          {licences.map(({ id, label }) => (
             <option key={id} value={id}>
               {label}
             </option>
@@ -334,7 +324,7 @@ export function LibraryPage() {
           <p className="text-14 text-text-2">{library.error.message}</p>
           <Button onClick={() => void library.refetch()}>Try again</Button>
         </div>
-      ) : !library.data ? (
+      ) : !view ? (
         <div className="grid gap-2" aria-busy="true" aria-label="Loading the library">
           {Array.from({ length: 6 }, (_, i) => (
             <Skeleton key={i} className="h-12" />
@@ -343,17 +333,17 @@ export function LibraryPage() {
       ) : (
         <>
           <p className="mb-2 text-13 text-text-2" aria-live="polite">
-            {filtered.length === items.length
-              ? summary(items)
-              : `${filtered.length.toLocaleString("en-GB")} of ${items.length.toLocaleString("en-GB")} match. ${summary(filtered)}`}
+            {filtering
+              ? `${total.toLocaleString("en-GB")} of ${view.all.toLocaleString("en-GB")} match. ${summary(view.counts)}`
+              : summary(view.counts)}
           </p>
-          {filtered.length ? (
+          {items.length ? (
             <table
               aria-label="Library"
               className="w-full table-fixed border-y border-rule text-left"
             >
               <tbody>
-                {filtered.slice((current - 1) * PAGE, current * PAGE).map((item) => (
+                {items.map((item) => (
                   <Row
                     key={item.id}
                     item={item}
@@ -367,16 +357,16 @@ export function LibraryPage() {
             </table>
           ) : (
             <p className="border-y border-rule py-4 text-14 text-text-2">
-              {items.length
+              {view.all
                 ? "Nothing matches. Try another search or filter."
                 : "The library is empty. Add a sound to start it."}
             </p>
           )}
           <Pagination
             label="Library pages"
-            page={current}
+            page={Math.min(page, last)}
             pageSize={PAGE}
-            total={filtered.length}
+            total={total}
             onPage={setPage}
           />
         </>

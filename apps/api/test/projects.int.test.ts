@@ -13,6 +13,7 @@ import {
   recordingUploadSchema,
   hooksContentSchema,
   openingBeats,
+  projectPageSchema,
   projectViewSchema,
   studioSchema,
   type LlmJobData,
@@ -107,6 +108,38 @@ describe("projects, steps and the topic queue against real Postgres (M3a)", () =
   const titles = (body: unknown) =>
     (body as { queue: { title: string }[] }).queue.map((t) => t.title);
   const step = (p: ProjectView, kind: StepKind) => p.steps.find((s) => s.kind === kind)!;
+
+  it("F06-T07: pages the Projects list with filters, order and the menus' months and steps", async () => {
+    const server = app();
+    const make = (title: string, day: string, waiting: boolean) =>
+      db.project.create({
+        data: {
+          workspaceId: LOCAL_WORKSPACE.id,
+          title,
+          slug: title.toLowerCase().replace(/\W+/g, "-"),
+          updatedAt: new Date(`${day}T10:00:00Z`),
+          steps: { create: [{ kind: "pitches", state: waiting ? "awaiting_review" : "approved" }, { kind: "research", state: "ready" }] }, // prettier-ignore
+        },
+      });
+    await make("Absolute zero", "2026-11-20", false);
+    await make("Black holes", "2026-12-02", true);
+    await make("Comets", "2026-12-10", false);
+    await db.project.create({ data: { workspaceId: LOCAL_WORKSPACE.id, title: "Archived", slug: "archived", status: "archived" } }); // prettier-ignore
+    const get = async (q: string) =>
+      projectPageSchema.parse((await request(server).get(`${W}/projects?${q}`).expect(200)).body);
+
+    const first = await get("pageSize=2");
+    expect(first.projects.map((p) => p.title)).toEqual(["Comets", "Black holes"]);
+    expect(first).toMatchObject({ total: 3, all: 3, months: ["2026-12", "2026-11"] });
+    expect(first.steps).toEqual(["pitches", "research"]);
+    expect((await get("pageSize=2&page=2")).projects.map((p) => p.title)).toEqual(["Absolute zero"]); // prettier-ignore
+    expect((await get("status=waiting")).projects.map((p) => p.title)).toEqual(["Black holes"]);
+    expect((await get("step=research&sort=title")).projects.map((p) => p.title)).toEqual(["Absolute zero", "Comets"]); // prettier-ignore
+    expect((await get("month=2026-11")).total).toBe(1);
+    expect((await get("q=HOLE")).projects.map((p) => p.title)).toEqual(["Black holes"]);
+    expect((await get("sort=oldest")).projects[0]!.title).toBe("Absolute zero");
+    await request(server).get(`${W}/projects?month=december`).expect(422);
+  });
 
   it("F19-T02: rendering needs approved sound and an override for failures, F20-T05: export requires kit approval", async () => {
     const dir = await mkdtemp(join(tmpdir(), "master-"));

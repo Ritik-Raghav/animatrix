@@ -72,3 +72,16 @@ export interface StudioOverview {
 
 export type ComposerMode = "topic" | "script";
 export type VideoFormat = "explainer" | "short";
+
+/** One page of the Projects list, with what the filter menus offer. */
+export interface ProjectsPage {
+  isSample: boolean;
+  projects: ProjectSummary[];
+  checkpoints: Checkpoint[];
+  /** Projects matching the filters, across all pages. */
+  total: number;
+  /** Every project, whatever the filters. */
+  all: number;
+  months: string[];
+  steps: StepKind[];
+}

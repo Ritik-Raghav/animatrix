@@ -1,4 +1,5 @@
-import type { StudioOverview, QueuedTopic } from "./types";
+import type { ProjectsQuery } from "@animatrix/shared";
+import type { ProjectsPage, QueuedTopic, StudioOverview } from "./types";
 
 /**
  * Everything Home needs from the backend. Components never call this directly: they use the
@@ -16,4 +17,6 @@ export type StudioChange =
 export interface StudioService {
   update(change: StudioChange): Promise<StudioOverview>;
   getOverview(): Promise<StudioOverview>;
+  /** One page of the Projects list, filtered and ordered by the backend. */
+  getProjects(query: ProjectsQuery): Promise<ProjectsPage>;
 }

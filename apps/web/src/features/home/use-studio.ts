@@ -27,7 +27,11 @@ export function useStudioChange() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (change: StudioChange) => studioService.update(change),
-    onSuccess: (data) => client.setQueryData(studioOverviewQuery.queryKey, data),
+    onSuccess: (data) => {
+      client.setQueryData(studioOverviewQuery.queryKey, data);
+      // A decision changes where a project stands on the Projects page too.
+      void client.invalidateQueries({ queryKey: ["studio", "projects"] });
+    },
     onError: () => void client.invalidateQueries({ queryKey: studioOverviewQuery.queryKey }),
   });
 }

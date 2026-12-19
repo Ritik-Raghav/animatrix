@@ -4,7 +4,9 @@ import {
   addSoundQuerySchema,
   clipContentSchema,
   LICENCES,
+  libraryQuerySchema,
   licenceProblem,
+  pageLibrary,
   narrationSchema,
   renderSchema,
   soundAssetMetaSchema,
@@ -248,8 +250,11 @@ export function libraryRouter(deps: LibraryRouteDeps): Router {
     return row;
   }
 
+  // The list is built from several tables (sounds, projects, speeches, animations), so it's
+  // filtered and paged here, and only the page goes to the browser.
   router.get(path, async (req, res) => {
-    res.set("Cache-Control", "no-store").json({ items: await items(workspaceOf(req)) });
+    const query = libraryQuerySchema.parse(req.query);
+    res.set("Cache-Control", "no-store").json(pageLibrary(await items(workspaceOf(req)), query));
   });
 
   router.get(`${path}/sounds/:assetId/file`, async (req, res) => {
@@ -324,7 +329,7 @@ export function libraryRouter(deps: LibraryRouteDeps): Router {
     } finally {
       await deps.storage.delete(upload).catch(() => undefined);
     }
-    res.status(201).json({ items: await items(workspaceId) });
+    res.status(201).json(pageLibrary(await items(workspaceId)));
   });
 
   router.delete(`${path}/sounds/:assetId`, async (req, res) => {
@@ -336,7 +341,7 @@ export function libraryRouter(deps: LibraryRouteDeps): Router {
       throw HttpError.conflict(`${usedIn.map((u) => u.title).join(", ")} uses this sound. Remove it from that mix first.`); // prettier-ignore
     // Kept on disk: a mix made earlier can still be rebuilt, and adding it again restores it.
     await db.asset.update({ where: { id: row.id }, data: { deletedAt: new Date() } });
-    res.json({ items: await items(workspaceId) });
+    res.json(pageLibrary(await items(workspaceId)));
   });
 
   return router;

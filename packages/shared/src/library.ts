@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { pageQuerySchema } from "./projects";
 import { LICENCES, licenceProblem, type LicenceId } from "./sound";
 
 /*
@@ -52,8 +53,56 @@ export const libraryItemSchema = z.object({
 });
 export type LibraryItem = z.infer<typeof libraryItemSchema>;
 
-export const libraryViewSchema = z.object({ items: z.array(libraryItemSchema) });
+/** Search, filters and a page of the library: `?q=rain&type=sfx&licence=attention&page=2`. */
+export const libraryQuerySchema = pageQuerySchema.extend({
+  pageSize: z.coerce.number().int().min(1).max(100).default(50),
+  q: z.string().trim().max(200).default(""),
+  type: z.enum(["all", ...LIBRARY_TYPES]).default("all"),
+  /** A licence id, "attention" (can't go on a monetised video), "studio" (made here) or "". */
+  licence: z.string().trim().max(40).default(""),
+});
+export type LibraryQuery = z.input<typeof libraryQuerySchema>;
+
+export const libraryViewSchema = z.object({
+  /** One page of what matches, newest first. */
+  items: z.array(libraryItemSchema),
+  /** What matches, across all pages. */
+  total: z.number().int().default(0),
+  /** Everything in the library, whatever the filters. */
+  all: z.number().int().default(0),
+  /** What matches, by type, for the summary line. */
+  counts: z.record(z.enum(LIBRARY_TYPES), z.number().int()).default({ music: 0, sfx: 0, voice: 0, video: 0 }), // prettier-ignore
+  /** Licences anything in the library has, for the filter menu. */
+  licences: z.array(z.object({ id: z.string(), label: z.string() })).default([]),
+});
 export type LibraryView = z.infer<typeof libraryViewSchema>;
+
+/** Filters, counts and pages the whole library (newest first) into what the page shows. */
+export function pageLibrary(all: LibraryItem[], raw: LibraryQuery = {}): LibraryView {
+  const { page, pageSize, q, type, licence } = libraryQuerySchema.parse(raw);
+  const text = q.toLowerCase();
+  const matching = all.filter(
+    (i) =>
+      (type === "all" || i.type === type) &&
+      (!licence ||
+        (licence === "attention"
+          ? Boolean(i.licence?.problem || i.vocals)
+          : licence === "studio"
+            ? !i.licence
+            : i.licence?.id === licence)) &&
+      (!text || `${i.title} ${i.byline} ${i.licence?.label ?? ""}`.toLowerCase().includes(text)),
+  );
+  const counts = { music: 0, sfx: 0, voice: 0, video: 0 };
+  for (const i of matching) counts[i.type]++;
+  const licences = new Map(all.flatMap((i) => (i.licence ? [[i.licence.id, i.licence.label] as const] : []))); // prettier-ignore
+  return {
+    items: matching.slice((page - 1) * pageSize, page * pageSize),
+    total: matching.length,
+    all: all.length,
+    counts,
+    licences: [...licences].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label)), // prettier-ignore
+  };
+}
 
 /** A sound the creator adds, sent as query parameters beside the raw file. */
 export const addSoundQuerySchema = z
