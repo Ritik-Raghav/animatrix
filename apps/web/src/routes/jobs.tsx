@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
+import { pageSearch } from "@/lib/use-page";
 import { Page, PageHeader } from "@/components/page";
 import { JobList } from "@/features/jobs/job-list";
 import { StatusDot } from "@/components/status/status-dot";
@@ -8,7 +9,10 @@ import { Chip } from "@/components/ui/chip";
 import { Skeleton } from "@/components/ui/skeleton";
 import { systemStatusQuery } from "@/lib/system-status";
 
-export const Route = createFileRoute("/jobs")({ component: JobsPage });
+export const Route = createFileRoute("/jobs")({
+  validateSearch: pageSearch,
+  component: JobsPage,
+});
 
 function since(iso: string): string {
   const seconds = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));

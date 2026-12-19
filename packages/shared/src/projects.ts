@@ -208,6 +208,18 @@ export const jobListItemSchema = z.object({
 });
 export type JobListItem = z.infer<typeof jobListItemSchema>;
 
+/** A page of a long list: `?page=2&pageSize=25`. */
+export const pageQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).max(100_000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+});
+export type PageQuery = z.infer<typeof pageQuerySchema>;
+export const jobPageSchema = z.object({
+  jobs: z.array(jobListItemSchema),
+  /** Every job matching the filter, across all pages. */
+  total: z.number().int().default(0),
+});
+
 /** One server-sent event. The web app turns each into a cache refresh. */
 export const studioEventSchema = z.object({
   type: z.enum(["job", "step", "project", "queue", "clip", "speech"]),

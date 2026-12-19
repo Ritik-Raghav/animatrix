@@ -7,7 +7,7 @@ test("Text to speech: paste text, choose the pace and takes, and generate", asyn
   await stub(page);
   let posted: unknown = null;
   const created = { ...speeches()[0]!, id: "0190dddd-0000-7000-8000-0000000000e9" };
-  await page.route(`**${W}`, (route) => {
+  await page.route(new RegExp(`${W}(\\?.*)?$`), (route) => {
     if (route.request().method() !== "POST") return route.fulfill({ json: { speeches: speeches() } }); // prettier-ignore
     posted = route.request().postDataJSON();
     return route.fulfill({ status: 202, json: created });

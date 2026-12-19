@@ -2,10 +2,12 @@ import type { ClipView } from "@animatrix/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Page, PageHeader } from "@/components/page";
+import { Pagination } from "@/components/pagination";
+import { usePage } from "@/lib/use-page";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
-import { clipsQuery, useCreateClip } from "./clip-api";
+import { LIST_PAGE_SIZE, clipsQuery, useCreateClip } from "./clip-api";
 import { ClipComposer } from "./clip-composer";
 import { clipStatus, lengthLabel, shapeLabel, TONE_CLASS } from "./clip-status";
 
@@ -42,7 +44,8 @@ function ClipRow({ clip }: { clip: ClipView }) {
 
 /** Animation on its own: write a script, pick a length and a shape, generate, then render. */
 export function ClipsPage() {
-  const clips = useQuery(clipsQuery());
+  const [page, setPage] = usePage();
+  const clips = useQuery(clipsQuery(page));
   const create = useCreateClip();
   const navigate = useNavigate();
   return (
@@ -82,9 +85,9 @@ export function ClipsPage() {
             <Skeleton className="h-11" />
             <Skeleton className="h-11" />
           </div>
-        ) : clips.data.length ? (
+        ) : clips.data.clips.length ? (
           <ul className="divide-y divide-rule border-y border-rule">
-            {clips.data.map((clip) => (
+            {clips.data.clips.map((clip) => (
               <ClipRow key={clip.id} clip={clip} />
             ))}
           </ul>
@@ -92,6 +95,15 @@ export function ClipsPage() {
           <p className="border-y border-rule py-4 text-14 text-text-2">
             Nothing yet. Your first animation appears here once you generate it.
           </p>
+        )}
+        {clips.data && (
+          <Pagination
+            label="Animation pages"
+            page={page}
+            pageSize={LIST_PAGE_SIZE}
+            total={clips.data.total}
+            onPage={setPage}
+          />
         )}
       </section>
     </Page>

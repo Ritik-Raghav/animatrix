@@ -7,7 +7,7 @@ test("Animation: write a script, pick a length and a shape, and generate", async
   await stub(page);
   let posted: unknown = null;
   const created = { ...clips()[0]!, id: "0190dddd-0000-7000-8000-0000000000c9" };
-  await page.route(`**${W}`, (route) => {
+  await page.route(new RegExp(`${W}(\\?.*)?$`), (route) => {
     if (route.request().method() !== "POST") return route.fulfill({ json: { clips: clips() } });
     posted = route.request().postDataJSON();
     return route.fulfill({ status: 202, json: created });

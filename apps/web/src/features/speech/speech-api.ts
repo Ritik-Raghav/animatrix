@@ -5,20 +5,25 @@ import {
   type GenerateSpeechBody,
   type SpeechView,
 } from "@animatrix/shared";
-import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiGet, apiSend } from "@/lib/api";
 
 const W = "/api/v1/workspaces/current/speech";
 
 export const speechKeys = {
   all: ["speech"] as const,
+  /** Every page of the list (invalidating this refreshes them all). */
+  lists: ["speech", "list"] as const,
   one: (id: string) => ["speech", id] as const,
 };
 
-export const speechesQuery = () =>
+export const LIST_PAGE_SIZE = 20;
+export const speechesQuery = (page = 1) =>
   queryOptions({
-    queryKey: speechKeys.all,
-    queryFn: ({ signal }) => apiGet(W, speechListSchema, { signal }).then((r) => r.speeches),
+    queryKey: [...speechKeys.lists, page],
+    queryFn: ({ signal }) =>
+      apiGet(`${W}?page=${page}&pageSize=${LIST_PAGE_SIZE}`, speechListSchema, { signal }),
+    placeholderData: keepPreviousData,
   });
 
 export const speechQuery = (id: string) =>
@@ -33,7 +38,7 @@ function useSaved() {
   return (speech?: SpeechView) => {
     if (speech) client.setQueryData(speechKeys.one(speech.id), speech);
     return Promise.all([
-      client.invalidateQueries({ queryKey: speechKeys.all, exact: true }),
+      client.invalidateQueries({ queryKey: speechKeys.lists }),
       client.invalidateQueries({ queryKey: ["jobs"] }),
     ]);
   };
@@ -79,7 +84,7 @@ export function useDeleteSpeech(id: string) {
     mutationFn: () => apiSend("DELETE", `${W}/${id}`, null),
     onSuccess: () => {
       client.removeQueries({ queryKey: speechKeys.one(id) });
-      return client.invalidateQueries({ queryKey: speechKeys.all, exact: true });
+      return client.invalidateQueries({ queryKey: speechKeys.lists });
     },
   });
 }

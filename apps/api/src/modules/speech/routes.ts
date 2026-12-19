@@ -6,6 +6,7 @@ import {
   defaultVoiceSchema,
   generateSpeechBodySchema,
   jobErrorSchema,
+  pageQuerySchema,
   lineWarnings,
   pronunciationSchema,
   redoSpeechLineBodySchema,
@@ -220,13 +221,21 @@ export function speechRouter(deps: SpeechRouteDeps): Router {
 
   router.get(path, async (req, res) => {
     const workspaceId = workspaceOf(req);
-    const rows = await db.speech.findMany({
-      where: { workspaceId, deletedAt: null },
-      orderBy: { updatedAt: "desc" },
-      take: 100,
-      include,
-    });
-    res.set("Cache-Control", "no-store").json({ speeches: (rows as SpeechRow[]).map(toSpeechView) }); // prettier-ignore
+    const { page, pageSize } = pageQuerySchema.parse(req.query);
+    const where = { workspaceId, deletedAt: null };
+    const [rows, total] = await Promise.all([
+      db.speech.findMany({
+        where,
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        include,
+      }),
+      db.speech.count({ where }),
+    ]);
+    res
+      .set("Cache-Control", "no-store")
+      .json({ speeches: (rows as SpeechRow[]).map(toSpeechView), total });
   });
 
   router.post(path, async (req, res) => {

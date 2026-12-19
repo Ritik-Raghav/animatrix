@@ -143,7 +143,9 @@ export default async function stub(page: Page) {
       },
     }),
   );
-  await page.route(`**${W}`, (route) => route.fulfill({ json: { speeches: list } }));
+  await page.route(new RegExp(`${W}(\\?.*)?$`), (route) =>
+    route.fulfill({ json: { speeches: list } }),
+  );
   await page.route(`**${W}/*`, (route) => {
     const id = new URL(route.request().url()).pathname.split("/").at(-1);
     const speech = list.find((s) => s.id === id);

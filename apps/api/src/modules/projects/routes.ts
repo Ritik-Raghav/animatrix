@@ -26,6 +26,7 @@ import {
   approveStepBodySchema,
   rewriteInputSchema,
   spellInputSchema,
+  pageQuerySchema,
   CLI_PROVIDERS,
   createProjectBodySchema,
   initialStates,
@@ -1203,22 +1204,29 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
   // ─── Jobs (F23) ──────────────────────────────────────────────────────────
 
   router.get("/jobs", async (req, res) => {
-    const query = z
-      .object({
+    const query = pageQuerySchema
+      .extend({
         state: z.enum(["queued", "running", "succeeded", "failed", "cancelled"]).optional(),
-        limit: z.coerce.number().int().min(1).max(200).default(50),
+        /** The older form: the first `limit` jobs. */
+        limit: z.coerce.number().int().min(1).max(200).optional(),
       })
       .parse(req.query);
-    const rows = await db.job.findMany({
-      where: query.state ? { state: query.state } : {},
-      orderBy: { createdAt: "desc" },
-      take: query.limit,
-      include: {
-        step: { include: { project: { select: { id: true, title: true } } } },
-        clip: { select: { id: true, title: true } },
-        speech: { select: { id: true, title: true } },
-      },
-    });
+    const where = query.state ? { state: query.state } : {};
+    const take = query.limit ?? query.pageSize;
+    const [rows, total] = await Promise.all([
+      db.job.findMany({
+        where,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        skip: query.limit ? 0 : (query.page - 1) * query.pageSize,
+        take,
+        include: {
+          step: { include: { project: { select: { id: true, title: true } } } },
+          clip: { select: { id: true, title: true } },
+          speech: { select: { id: true, title: true } },
+        },
+      }),
+      db.job.count({ where }),
+    ]);
     const jobs: JobListItem[] = rows.map((j) => {
       const error = jobErrorSchema.safeParse(j.error);
       return {
@@ -1238,7 +1246,7 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
         speech: j.speech ? { id: j.speech.id, title: j.speech.title } : null,
       };
     });
-    res.set("Cache-Control", "no-store").json({ jobs });
+    res.set("Cache-Control", "no-store").json({ jobs, total });
   });
 
   // ─── Live events over SSE (F23) ──────────────────────────────────────────

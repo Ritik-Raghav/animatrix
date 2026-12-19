@@ -1,13 +1,14 @@
-import { jobListItemSchema, STEPS, type JobListItem } from "@animatrix/shared";
-import { queryOptions, useQuery } from "@tanstack/react-query";
+import { jobPageSchema, STEPS, type JobListItem } from "@animatrix/shared";
+import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { z } from "zod";
 import { EmptyState } from "@/components/empty-state";
 import { Chip } from "@/components/ui/chip";
 import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiGet } from "@/lib/api";
+import { usePage } from "@/lib/use-page";
+import { Pagination } from "@/components/pagination";
 
 const FILTERS = [
   { value: "all", label: "All" },
@@ -16,15 +17,22 @@ const FILTERS = [
 ] as const;
 type Filter = (typeof FILTERS)[number]["value"];
 
-const jobsQuery = (filter: Filter) =>
+const PAGE_SIZE = 25;
+const jobsQuery = (filter: Filter, page: number) =>
   queryOptions({
-    queryKey: ["jobs", filter],
+    queryKey: ["jobs", filter, page],
     queryFn: ({ signal }) =>
       apiGet(
-        `/api/v1/jobs${filter === "all" ? "" : `?state=${filter}`}`,
-        z.object({ jobs: z.array(jobListItemSchema) }),
+        `/api/v1/jobs?${new URLSearchParams({
+          ...(filter === "all" ? {} : { state: filter }),
+          page: String(page),
+          pageSize: String(PAGE_SIZE),
+        }).toString()}`,
+        jobPageSchema,
         { signal },
       ),
+    // Keep the current page on screen while the next one loads.
+    placeholderData: keepPreviousData,
   });
 
 const KIND: Record<string, string> = {
@@ -72,14 +80,23 @@ const when = (iso: string) =>
 /** Every job, newest first, updated live by the event stream (F23). */
 export function JobList() {
   const [filter, setFilter] = useState<Filter>("all");
-  const jobs = useQuery(jobsQuery(filter));
+  const [page, setPage] = usePage();
+  const jobs = useQuery(jobsQuery(filter, page));
   return (
     <section aria-labelledby="jobs-h" className="min-w-0">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <h2 id="jobs-h" className="type-heading">
           Recent jobs
         </h2>
-        <Segmented label="Show" value={filter} onValueChange={setFilter} options={FILTERS} />
+        <Segmented
+          label="Show"
+          value={filter}
+          onValueChange={(next) => {
+            setFilter(next);
+            setPage(1);
+          }}
+          options={FILTERS}
+        />
       </div>
       {jobs.isPending ? (
         <Skeleton className="h-40" aria-label="Loading jobs" />
@@ -177,6 +194,15 @@ export function JobList() {
             </tbody>
           </table>
         </div>
+      )}
+      {jobs.data && (
+        <Pagination
+          label="Job pages"
+          page={page}
+          pageSize={PAGE_SIZE}
+          total={jobs.data.total}
+          onPage={setPage}
+        />
       )}
     </section>
   );

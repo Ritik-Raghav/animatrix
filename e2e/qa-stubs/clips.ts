@@ -103,7 +103,9 @@ export default async function stub(page: Page) {
   await page.route("**/api/v1/workspaces/current/events", (route) =>
     route.fulfill({ status: 200, contentType: "text/event-stream", body: "retry: 60000\n\n" }),
   );
-  await page.route(`**${W}`, (route) => route.fulfill({ json: { clips: list } }));
+  await page.route(new RegExp(`${W}(\\?.*)?$`), (route) =>
+    route.fulfill({ json: { clips: list } }),
+  );
   await page.route(`**${W}/*`, (route) => {
     const id = new URL(route.request().url()).pathname.split("/").at(-1);
     const clip = list.find((c) => c.id === id);

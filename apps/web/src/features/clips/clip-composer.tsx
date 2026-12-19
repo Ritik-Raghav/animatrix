@@ -243,7 +243,7 @@ export function ClipComposer({
       {note && (
         <div className="border-t border-rule px-4 py-3">
           <label htmlFor={ids.note} className="text-13 text-text-2">
-            What should change? <span className="text-text-3">Optional</span>
+            What should change? <span className="text-text-2">Optional</span>
           </label>
           <input
             id={ids.note}

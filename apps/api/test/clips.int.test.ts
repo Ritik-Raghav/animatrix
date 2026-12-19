@@ -121,6 +121,31 @@ describe("standalone animations against real Postgres (Animation section)", () =
     expect(jobs.body.jobs[0]).toMatchObject({ kind: "clip_generate", clip: { id: clip.id } });
   });
 
+  it("pages the animations and the jobs, newest first, with totals", async () => {
+    await animator("claudeCode");
+    const server = app();
+    const ids: string[] = [];
+    for (const n of [1, 2, 3]) {
+      const res = await request(server)
+        .post(W)
+        .send({ ...BODY, script: `Clip number ${n}.` });
+      ids.push(clipViewSchema.parse(res.body).id);
+      await db.job.updateMany({ data: { state: "succeeded" } });
+    }
+    const first = clipListSchema.parse((await request(server).get(`${W}?pageSize=2`)).body);
+    expect(first.total).toBe(3);
+    expect(first.clips.map((c) => c.title)).toEqual(["Clip number 3", "Clip number 2"]);
+    const second = clipListSchema.parse((await request(server).get(`${W}?page=2&pageSize=2`)).body);
+    expect(second.clips.map((c) => c.id)).toEqual([ids[0]]);
+    expect((await request(server).get(`${W}?pageSize=500`)).status).toBe(422);
+
+    const jobs = await request(server).get("/api/v1/jobs?page=2&pageSize=2").expect(200);
+    expect(jobs.body).toMatchObject({ total: 3 });
+    expect(jobs.body.jobs).toHaveLength(1);
+    const done = await request(server).get("/api/v1/jobs?state=failed").expect(200);
+    expect(done.body).toMatchObject({ total: 0, jobs: [] });
+  });
+
   it("renders a generated clip, serves its videos and marks an edited script out of date", async () => {
     await animator("claudeCode");
     const server = app();

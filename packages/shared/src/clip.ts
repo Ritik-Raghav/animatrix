@@ -202,4 +202,8 @@ export const clipViewSchema = z.object({
   job: clipJobViewSchema.nullable(),
 });
 export type ClipView = z.infer<typeof clipViewSchema>;
-export const clipListSchema = z.object({ clips: z.array(clipViewSchema) });
+export const clipListSchema = z.object({
+  clips: z.array(clipViewSchema),
+  /** Every animation, across all pages. */
+  total: z.number().int().default(0),
+});

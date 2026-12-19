@@ -13,7 +13,8 @@ import { ArtworkSvg } from "../home/artwork/artwork";
 import { formatDay } from "../home/format";
 import type { Checkpoint, ProjectSummary } from "../home/types";
 import { STATUS } from "./status";
-import { useProjects } from "./use-projects";
+import { PROJECTS_PAGE_SIZE, useProjects } from "./use-projects";
+import { Pagination } from "@/components/pagination";
 
 const field =
   "h-11 md:h-9 pointer-coarse:h-11 min-w-0 rounded-control border border-rule-strong bg-panel-2 px-3 text-13 text-text";
@@ -156,7 +157,7 @@ function subscribe(listener: () => void) {
 export function ProjectsPage() {
   const split = useSyncExternalStore(subscribe, () => wide.matches);
   const model = useProjects();
-  const { overview, projects, visible, selected, selectedId, select, checkpoints, reset } = model;
+  const { overview, projects, visible, paged, page, setPage, selected, selectedId, select, checkpoints, reset } = model; // prettier-ignore
   const preview = selected && (
     <Preview live={!overview.data?.isSample} project={selected} checkpoints={checkpoints} />
   );
@@ -201,7 +202,7 @@ export function ProjectsPage() {
           ) : (
             <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
               <ul aria-label="Projects" className="divide-y divide-rule border-y border-rule">
-                {visible.map((p) => {
+                {paged.map((p) => {
                   const active = p.id === selected.id;
                   const expanded = p.id === selectedId;
                   const highlighted = split ? active : expanded;
@@ -257,6 +258,13 @@ export function ProjectsPage() {
                   );
                 })}
               </ul>
+              <Pagination
+                label="Project pages"
+                page={page}
+                pageSize={PROJECTS_PAGE_SIZE}
+                total={visible.length}
+                onPage={setPage}
+              />
               {split && preview}
             </div>
           )}

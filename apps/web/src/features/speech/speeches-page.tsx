@@ -2,10 +2,12 @@ import type { SpeechView } from "@animatrix/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Page, PageHeader } from "@/components/page";
+import { Pagination } from "@/components/pagination";
+import { usePage } from "@/lib/use-page";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
-import { speechesQuery, useCreateSpeech } from "./speech-api";
+import { LIST_PAGE_SIZE, speechesQuery, useCreateSpeech } from "./speech-api";
 import { SpeechComposer } from "./speech-composer";
 import { clock, speechStatus, TONE_CLASS } from "./speech-status";
 
@@ -44,7 +46,8 @@ function SpeechRow({ speech }: { speech: SpeechView }) {
 
 /** Text to speech on its own: paste text, voice it with step 3's takes and checks, download. */
 export function SpeechesPage() {
-  const speeches = useQuery(speechesQuery());
+  const [page, setPage] = usePage();
+  const speeches = useQuery(speechesQuery(page));
   const create = useCreateSpeech();
   const navigate = useNavigate();
   return (
@@ -82,9 +85,9 @@ export function SpeechesPage() {
             <Skeleton className="h-11" />
             <Skeleton className="h-11" />
           </div>
-        ) : speeches.data.length ? (
+        ) : speeches.data.speeches.length ? (
           <ul className="divide-y divide-rule border-y border-rule">
-            {speeches.data.map((speech) => (
+            {speeches.data.speeches.map((speech) => (
               <SpeechRow key={speech.id} speech={speech} />
             ))}
           </ul>
@@ -92,6 +95,15 @@ export function SpeechesPage() {
           <p className="border-y border-rule py-4 text-14 text-text-2">
             Nothing yet. Your first speech appears here once you generate it.
           </p>
+        )}
+        {speeches.data && (
+          <Pagination
+            label="Speech pages"
+            page={page}
+            pageSize={LIST_PAGE_SIZE}
+            total={speeches.data.total}
+            onPage={setPage}
+          />
         )}
       </section>
     </Page>

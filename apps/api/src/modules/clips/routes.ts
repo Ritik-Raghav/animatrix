@@ -8,6 +8,7 @@ import {
   createClipBodySchema,
   generateClipBodySchema,
   jobErrorSchema,
+  pageQuerySchema,
   readStageChain,
   renderClipBodySchema,
   type ClipQuality,
@@ -209,13 +210,21 @@ export function clipsRouter(deps: ClipRouteDeps): Router {
 
   router.get(path, async (req, res) => {
     const workspaceId = workspaceOf(req);
-    const rows = await db.clip.findMany({
-      where: { workspaceId, deletedAt: null },
-      orderBy: { updatedAt: "desc" },
-      take: 100,
-      include,
-    });
-    res.set("Cache-Control", "no-store").json({ clips: (rows as ClipRow[]).map(toClipView) });
+    const { page, pageSize } = pageQuerySchema.parse(req.query);
+    const where = { workspaceId, deletedAt: null };
+    const [rows, total] = await Promise.all([
+      db.clip.findMany({
+        where,
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        include,
+      }),
+      db.clip.count({ where }),
+    ]);
+    res
+      .set("Cache-Control", "no-store")
+      .json({ clips: (rows as ClipRow[]).map(toClipView), total });
   });
 
   router.post(path, async (req, res) => {

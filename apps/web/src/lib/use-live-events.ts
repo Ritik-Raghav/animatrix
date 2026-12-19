@@ -45,7 +45,7 @@ export function useLiveEvents() {
           if (found) return;
         }
         void client.invalidateQueries({ queryKey: key });
-        void client.invalidateQueries({ queryKey: ["speech"], exact: true });
+        void client.invalidateQueries({ queryKey: ["speech", "list"] });
         void client.invalidateQueries({ queryKey: ["jobs"] });
         return;
       }
@@ -65,7 +65,7 @@ export function useLiveEvents() {
           if (found) return;
         }
         void client.invalidateQueries({ queryKey: key });
-        void client.invalidateQueries({ queryKey: ["clips"], exact: true });
+        void client.invalidateQueries({ queryKey: ["clips", "list"] });
         void client.invalidateQueries({ queryKey: ["jobs"] });
         return;
       }

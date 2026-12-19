@@ -132,4 +132,8 @@ export const speechViewSchema = z.object({
     .nullable(),
 });
 export type SpeechView = z.infer<typeof speechViewSchema>;
-export const speechListSchema = z.object({ speeches: z.array(speechViewSchema) });
+export const speechListSchema = z.object({
+  speeches: z.array(speechViewSchema),
+  /** Every speech, across all pages. */
+  total: z.number().int().default(0),
+});
