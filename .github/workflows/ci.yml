@@ -33,7 +33,7 @@ jobs:
       - run: bun run lint
       - run: bun run lint:design
       - run: bun run typecheck
-      - run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg poppler-utils
       - run: bun run test
       - run: bun run test:py
 
