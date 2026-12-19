@@ -19,8 +19,11 @@ describe("local storage", () => {
     expect([...(await storage.get(key))]).toEqual([1, 2, 3]);
     expect(await storage.size(key)).toBe(3);
     expect(storage.path(key)).toBe(join(root, "projects/p1/voice/takes/t1.wav"));
-    await storage.deleteFolder("projects/p1");
+    await storage.put("projects/p1/render/a.mp4", "12345");
+    expect(await storage.folderSize("projects/p1")).toBe(8);
+    expect(await storage.deleteFolder("projects/p1")).toBe(8);
     expect(await storage.exists(key)).toBe(false);
+    expect(await storage.deleteFolder("projects/p1")).toBe(0);
   });
 
   it("leaves no temporary files behind", async () => {

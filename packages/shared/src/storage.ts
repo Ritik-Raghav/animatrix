@@ -4,7 +4,7 @@
  * the same methods. Node only: exported as `@animatrix/shared/storage`.
  */
 import { createReadStream, type ReadStream } from "node:fs";
-import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -66,8 +66,25 @@ export class LocalStorage {
     await rm(this.path(key), { force: true });
   }
 
-  /** Removes everything under a folder key, such as one project's takes. */
-  async deleteFolder(key: string): Promise<void> {
+  /** Bytes under a folder key (0 if it doesn't exist). Links aren't followed. */
+  async folderSize(key: string): Promise<number> {
+    const walk = async (dir: string): Promise<number> => {
+      const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+      let total = 0;
+      for (const e of entries) {
+        const full = join(dir, e.name);
+        if (e.isDirectory()) total += await walk(full);
+        else total += (await lstat(full).catch(() => null))?.size ?? 0;
+      }
+      return total;
+    };
+    return walk(this.path(key));
+  }
+
+  /** Removes everything under a folder key, such as one project's takes. Returns the bytes freed. */
+  async deleteFolder(key: string): Promise<number> {
+    const bytes = await this.folderSize(key);
     await rm(this.path(key), { recursive: true, force: true });
+    return bytes;
   }
 }

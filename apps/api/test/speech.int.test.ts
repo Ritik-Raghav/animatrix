@@ -202,7 +202,10 @@ describe("standalone text to speech against real Postgres (Text to speech sectio
     expect(edited).toMatchObject({ outOfDate: true, text: "New words here." });
     expect(edited.lines.map((l) => l.start)).toEqual([null]);
     await db.job.updateMany({ data: { state: "succeeded" } });
-    expect((await request(server).delete(`${W}/${id}`)).status).toBe(204);
+    const removed = await request(server).delete(`${W}/${id}`).expect(200);
+    expect(removed.body.freedBytes).toBeGreaterThan(0);
     expect((await request(server).get(`${W}/${id}`)).status).toBe(404);
+    expect(await db.speech.count({ where: { id } })).toBe(0);
+    expect(await new LocalStorage(dataDir).exists(`speech/${id}`)).toBe(false);
   });
 });

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { removeFolders } from "../files";
 import type { Database } from "@animatrix/db";
 import {
   CLI_PROVIDERS,
@@ -302,10 +303,12 @@ export function clipsRouter(deps: ClipRouteDeps): Router {
         where: { clipId: row.id, state: { in: [...ACTIVE] } },
         data: { state: "cancelled", finishedAt: new Date() },
       }),
-      db.clip.update({ where: { id: row.id }, data: { deletedAt: new Date() } }),
+      db.clip.delete({ where: { id: row.id } }),
     ]);
+    // A cancelled job may still be writing; the worker removes anything it leaves behind.
+    const freedBytes = await removeFolders(deps.storage, [`clips/${row.id}`], req.log);
     void publish(workspaceId, { type: "clip", clipId: row.id, state: "deleted" });
-    res.status(204).end();
+    res.json({ freedBytes });
   });
 
   router.get(`${path}/:clipId/media/:file`, async (req, res) => {

@@ -16,6 +16,7 @@ import {
   versionViewSchema,
   type CreateProjectBody,
   type StepKind,
+  deletedSchema,
 } from "@animatrix/shared";
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
@@ -189,7 +190,8 @@ export function useUpdateProject(projectId: string) {
 export function useDeleteProject() {
   const refresh = useRefresh();
   return useMutation({
-    mutationFn: (projectId: string) => apiSend("DELETE", `${W}/projects/${projectId}`, null),
+    mutationFn: (projectId: string) =>
+      apiSend("DELETE", `${W}/projects/${projectId}`, deletedSchema),
     onSuccess: () => refresh(),
   });
 }

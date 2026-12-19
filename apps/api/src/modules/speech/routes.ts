@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { removeFolders } from "../files";
 import type { Database } from "@animatrix/db";
 import {
   clipTitle,
@@ -313,10 +314,12 @@ export function speechRouter(deps: SpeechRouteDeps): Router {
         where: { speechId: row.id, state: { in: [...ACTIVE] } },
         data: { state: "cancelled", finishedAt: new Date() },
       }),
-      db.speech.update({ where: { id: row.id }, data: { deletedAt: new Date() } }),
+      db.speech.delete({ where: { id: row.id } }),
     ]);
+    // A cancelled job may still be writing; the worker removes anything it leaves behind.
+    const freedBytes = await removeFolders(deps.storage, [`speech/${row.id}`], req.log);
     void publish(workspaceId, { type: "speech", speechId: row.id, state: "deleted" });
-    res.status(204).end();
+    res.json({ freedBytes });
   });
 
   router.get(`${path}/:speechId/media/:buildId/:file`, async (req, res) => {

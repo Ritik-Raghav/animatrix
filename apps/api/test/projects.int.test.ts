@@ -914,7 +914,9 @@ assert len(thumb)<2000000 and Image.open(io.BytesIO(thumb)).size==(1280,720)`,
   });
 
   it("starts from a pitch chosen on Home, and a deleted project returns its topic", async () => {
-    const server = app();
+    const dir = await mkdtemp(join(tmpdir(), "animatrix-delete-"));
+    const store = new LocalStorage(dir);
+    const server = app(store);
     const added = await request(server)
       .post(`${W}/topic-queue`)
       .send({ title: "Absolute zero", hook: "The coldest place is on Earth." })
@@ -936,11 +938,28 @@ assert len(thumb)<2000000 and Image.open(io.BytesIO(thumb)).size==(1280,720)`,
       .send({ topic: "Absolute zero", topicItemId: added.body.id })
       .expect(409);
 
-    await request(server).delete(`${W}/projects/${p.id}`).expect(204);
+    // Deleting is permanent: the rows and every file the project made go, shared files stay.
+    await store.put(`voice/${p.id}/b1/narration.wav`, "0123456789");
+    await store.put(`render/${p.id}/j1/master.mp4`, "01234");
+    await store.put(`animation/${p.id}/workspace/src/Root.tsx`, "x");
+    await store.put("library/sound/pad.mp3", "shared");
+    await store.put("voice/other-project/narration.wav", "keep");
+    const researchStep = await db.step.findFirstOrThrow({ where: { projectId: p.id, kind: "research" } }); // prettier-ignore
+    await db.job.create({ data: { id: randomUUID(), stepId: researchStep.id, queue: "llm", kind: "research", state: "succeeded" } }); // prettier-ignore
+    const deleted = await request(server).delete(`${W}/projects/${p.id}`).expect(200);
+    expect(deleted.body).toEqual({ freedBytes: 16 });
     await request(server).get(`${W}/projects/${p.id}`).expect(404);
+    expect(await db.project.count({ where: { id: p.id } })).toBe(0);
+    expect(await db.step.count({ where: { projectId: p.id } })).toBe(0);
+    expect(await db.job.count({ where: { kind: "research", stepId: null } })).toBe(1);
+    for (const root of ["voice", "render", "animation"])
+      expect(await store.exists(`${root}/${p.id}`)).toBe(false);
+    expect(await store.exists("library/sound/pad.mp3")).toBe(true);
+    expect(await store.exists("voice/other-project/narration.wav")).toBe(true);
     expect(titles((await request(server).get(`${W}/topic-queue`).expect(200)).body)).toEqual([
       "Absolute zero",
     ]);
+    await rm(dir, { recursive: true, force: true });
   });
 
   it("F06-T06: keeps the topic queue in order, with inserts and edits", async () => {

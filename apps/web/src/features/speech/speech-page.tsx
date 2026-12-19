@@ -1,4 +1,6 @@
 import type { SpeechView } from "@animatrix/shared";
+import { toast } from "sonner";
+import { freedNote } from "@/lib/disk";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, Download, MoreHorizontal } from "lucide-react";
@@ -245,7 +247,8 @@ function Loaded({ speech }: { speech: SpeechView }) {
           <DialogContent className="top-1/2 -translate-y-1/2 p-5 sm:p-6">
             <DialogTitle className="type-heading">Delete {speech.title}?</DialogTitle>
             <DialogDescription className="mt-2 text-14 text-text-2">
-              Its audio and takes go with it. A job still running stops.
+              This can’t be undone. Its audio and takes are removed from this computer. A job still
+              running stops.
             </DialogDescription>
             <div className="mt-5 flex justify-end gap-2">
               <DialogClose asChild>
@@ -258,10 +261,17 @@ function Loaded({ speech }: { speech: SpeechView }) {
                 className="h-11 px-4"
                 loading={remove.isPending}
                 onClick={() =>
-                  remove.mutate(undefined, { onSuccess: () => void navigate({ to: "/speech" }) })
+                  remove.mutate(undefined, {
+                    onSuccess: ({ freedBytes }) => {
+                      toast(`${speech.title} deleted`, { description: freedNote(freedBytes) });
+                      void navigate({ to: "/speech" });
+                    },
+                    onError: (err) =>
+                      toast.error("It wasn’t deleted", { description: err.message }),
+                  })
                 }
               >
-                Delete
+                Delete permanently
               </Button>
             </div>
           </DialogContent>

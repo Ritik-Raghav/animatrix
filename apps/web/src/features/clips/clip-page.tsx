@@ -1,4 +1,6 @@
 import type { ClipQuality, ClipView } from "@animatrix/shared";
+import { toast } from "sonner";
+import { freedNote } from "@/lib/disk";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, ChevronDown, Download, MoreHorizontal } from "lucide-react";
@@ -236,7 +238,8 @@ function Loaded({ clip }: { clip: ClipView }) {
           <DialogContent className="top-1/2 -translate-y-1/2 p-5 sm:p-6">
             <DialogTitle className="type-heading">Delete {clip.title}?</DialogTitle>
             <DialogDescription className="mt-2 text-14 text-text-2">
-              Its preview and renders go with it. A job still running stops.
+              This can’t be undone. Its preview and renders are removed from this computer. A job
+              still running stops.
             </DialogDescription>
             <div className="mt-5 flex justify-end gap-2">
               <DialogClose asChild>
@@ -249,10 +252,17 @@ function Loaded({ clip }: { clip: ClipView }) {
                 className="h-11 px-4"
                 loading={remove.isPending}
                 onClick={() =>
-                  remove.mutate(undefined, { onSuccess: () => void navigate({ to: "/animation" }) })
+                  remove.mutate(undefined, {
+                    onSuccess: ({ freedBytes }) => {
+                      toast(`${clip.title} deleted`, { description: freedNote(freedBytes) });
+                      void navigate({ to: "/animation" });
+                    },
+                    onError: (err) =>
+                      toast.error("It wasn’t deleted", { description: err.message }),
+                  })
                 }
               >
-                Delete
+                Delete permanently
               </Button>
             </div>
           </DialogContent>

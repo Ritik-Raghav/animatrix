@@ -208,6 +208,10 @@ export const jobListItemSchema = z.object({
 });
 export type JobListItem = z.infer<typeof jobListItemSchema>;
 
+/** What a permanent delete removed from disk. */
+export const deletedSchema = z.object({ freedBytes: z.number().int().nonnegative() });
+export type Deleted = z.infer<typeof deletedSchema>;
+
 /** A page of a long list: `?page=2&pageSize=25`. */
 export const pageQuerySchema = z.object({
   page: z.coerce.number().int().min(1).max(100_000).default(1),

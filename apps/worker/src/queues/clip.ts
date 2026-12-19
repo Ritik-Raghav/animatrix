@@ -433,5 +433,9 @@ export async function runClip(deps: StepRunDeps, data: ClipData, queueSignal: Ab
     });
     await publish("failed");
     throw new UnrecoverableError(error.message);
+  } finally {
+    // Deleted while this job ran: remove whatever it wrote after the API cleared the folder.
+    if (deps.files && (await db.clip.count({ where: { id: data.clipId } }).catch(() => 1)) === 0)
+      await new LocalStorage(deps.files.dataDir).deleteFolder(`clips/${data.clipId}`).catch(() => 0); // prettier-ignore
   }
 }

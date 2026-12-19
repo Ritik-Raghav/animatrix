@@ -189,7 +189,12 @@ describe("standalone animations against real Postgres (Animation section)", () =
     expect(enqueued.at(-1)).toMatchObject({ kind: "clip_generate", note: "Warmer colours" });
 
     await db.job.updateMany({ data: { state: "succeeded" } });
-    expect((await request(server).delete(`${W}/${id}`)).status).toBe(204);
+    const removed = await request(server).delete(`${W}/${id}`).expect(200);
+    expect(removed.body).toEqual({ freedBytes: "preview".length + "render".length });
     expect((await request(server).get(`${W}/${id}`)).status).toBe(404);
+    expect(await db.clip.count({ where: { id } })).toBe(0);
+    expect(await new LocalStorage(dataDir).exists(`clips/${id}`)).toBe(false);
+    // The job history stays, without the deleted animation.
+    expect((await request(server).get("/api/v1/jobs")).body.jobs[0]).toMatchObject({ clip: null });
   });
 });

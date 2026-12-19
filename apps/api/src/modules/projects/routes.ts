@@ -1,6 +1,7 @@
 import { kitFor, streamKit } from "./publish";
 import { writeTiming } from "./timing";
 import { saveRecording } from "./recording";
+import { projectFolders, removeFolders } from "../files";
 import { narrationJob, reviewAudio, source } from "./narration";
 import type { LocalStorage } from "@animatrix/shared/storage";
 import {
@@ -388,14 +389,16 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
     const row = await project(workspaceId, req.params.projectId);
     if (row.steps.some((s) => s.state === "queued" || s.state === "running"))
       throw HttpError.conflict("A step is still running. Cancel it first.");
-    // The topic goes back to the queue; the project is kept for 30 days (soft delete).
+    // Permanent: the topic goes back to the queue, steps and versions cascade, jobs stay in the
+    // history without a project, and every file the project made is removed from disk.
     await db.$transaction([
       db.topicQueueItem.updateMany({ where: { projectId: row.id }, data: { projectId: null } }),
-      db.project.update({ where: { id: row.id }, data: { deletedAt: new Date() } }),
+      db.project.delete({ where: { id: row.id } }),
     ]);
+    const freedBytes = await removeFolders(deps.storage, projectFolders(row.id), req.log);
     void publish(workspaceId, { type: "project", projectId: row.id });
     void publish(workspaceId, { type: "queue" });
-    res.status(204).end();
+    res.json({ freedBytes });
   });
 
   // ─── Steps ───────────────────────────────────────────────────────────────

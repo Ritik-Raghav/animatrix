@@ -1,4 +1,5 @@
 import { speechContentSchema, type SpeechJob } from "@animatrix/shared";
+import { LocalStorage } from "@animatrix/shared/storage";
 import { UnrecoverableError } from "bullmq";
 import { GpuBusy, withGpuLock } from "../gpu-lock";
 import { ToolError } from "../runners/python";
@@ -117,5 +118,8 @@ export async function runSpeech(deps: TtsProcessorDeps, data: SpeechJob, signal:
     throw new UnrecoverableError(error.message);
   } finally {
     clearInterval(poll);
+    // Deleted while this job ran: remove whatever it wrote after the API cleared the folder.
+    if (deps.pipeline && (await db.speech.count({ where: { id: speechId } }).catch(() => 1)) === 0)
+      await new LocalStorage(deps.pipeline.dataDir).deleteFolder(`speech/${speechId}`).catch(() => 0); // prettier-ignore
   }
 }

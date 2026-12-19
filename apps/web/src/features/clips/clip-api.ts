@@ -5,6 +5,7 @@ import {
   type ClipView,
   type CreateClipBody,
   type GenerateClipBody,
+  deletedSchema,
 } from "@animatrix/shared";
 import { keepPreviousData, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiGet, apiSend } from "@/lib/api";
@@ -83,7 +84,7 @@ export function useCancelClip(id: string) {
 export function useDeleteClip(id: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: () => apiSend("DELETE", `${W}/${id}`, null),
+    mutationFn: () => apiSend("DELETE", `${W}/${id}`, deletedSchema),
     onSuccess: () => {
       client.removeQueries({ queryKey: clipKeys.one(id) });
       return client.invalidateQueries({ queryKey: clipKeys.lists });

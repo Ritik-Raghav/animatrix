@@ -1,4 +1,5 @@
 import { STEPS, type ProjectView, type StepKind, type StepView } from "@animatrix/shared";
+import { freedNote } from "@/lib/disk";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, MoreHorizontal } from "lucide-react";
@@ -176,8 +177,9 @@ function ProjectMenu({ project }: { project: ProjectView }) {
           <DialogContent className="top-1/2 -translate-y-1/2 p-5 sm:p-6">
             <DialogTitle className="type-heading">Delete {project.title}?</DialogTitle>
             <DialogDescription className="mt-2 text-14 text-text-2">
-              Its drafts and versions go with it. If it came from the Topic queue, the topic goes
-              back to the queue.
+              This can’t be undone. Its drafts, voiceover, animation and renders are deleted, and
+              their files are removed from this computer. If it came from the Topic queue, the topic
+              goes back to the queue. To keep it out of the way instead, archive it.
             </DialogDescription>
             <div className="mt-5 flex justify-end gap-2">
               <DialogClose asChild>
@@ -191,8 +193,8 @@ function ProjectMenu({ project }: { project: ProjectView }) {
                 loading={remove.isPending}
                 onClick={() =>
                   remove.mutate(project.id, {
-                    onSuccess: () => {
-                      toast(`${project.title} deleted`);
+                    onSuccess: ({ freedBytes }) => {
+                      toast(`${project.title} deleted`, { description: freedNote(freedBytes) });
                       void navigate({ to: "/projects" });
                     },
                     onError: (err) =>
@@ -200,7 +202,7 @@ function ProjectMenu({ project }: { project: ProjectView }) {
                   })
                 }
               >
-                Delete
+                Delete permanently
               </Button>
             </div>
           </DialogContent>

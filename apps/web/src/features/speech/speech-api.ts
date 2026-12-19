@@ -4,6 +4,7 @@ import {
   type CreateSpeechBody,
   type GenerateSpeechBody,
   type SpeechView,
+  deletedSchema,
 } from "@animatrix/shared";
 import { keepPreviousData, queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiGet, apiSend } from "@/lib/api";
@@ -81,7 +82,7 @@ export function useCancelSpeech(id: string) {
 export function useDeleteSpeech(id: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: () => apiSend("DELETE", `${W}/${id}`, null),
+    mutationFn: () => apiSend("DELETE", `${W}/${id}`, deletedSchema),
     onSuccess: () => {
       client.removeQueries({ queryKey: speechKeys.one(id) });
       return client.invalidateQueries({ queryKey: speechKeys.lists });
