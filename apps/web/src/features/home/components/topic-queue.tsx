@@ -27,7 +27,15 @@ export function TopicQueue({
   const [editor, edit] = useState<QueuedTopic | null | undefined>(undefined);
   const addButton = useRef<HTMLButtonElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
-  const { list, drag, start, track, finish, cancel } = useQueueDrag(move);
+  // The new order shows at once while it saves, so a dropped row lands where it was let go.
+  // The new order shows at once while it saves, so a dropped row lands where it was let go.
+  // It gives way as soon as the saved queue arrives (a new array).
+  const [order, setOrder] = useState<{ ids: string[]; base: QueuedTopic[] } | null>(null);
+  const shown = order?.base === queue ? arrange(queue, order.ids) : queue;
+  const { list, drag, start, track, finish, cancel, rowStyle } = useQueueDrag(
+    shown.map((t) => t.id),
+    move,
+  );
   function remove(topic: QueuedTopic) {
     const position = queue.findIndex((item) => item.id === topic.id);
     toast("Topic removed", {
@@ -43,15 +51,28 @@ export function TopicQueue({
     });
   }
   const [message, announce] = useState("");
+  /** Where row `i` ends up if it's dropped now, so the video numbers follow a drag live. */
+  function slotOf(i: number) {
+    if (!drag) return i;
+    const { from, to } = drag;
+    if (i === from) return to;
+    if (from < i && i <= to) return i - 1;
+    if (to <= i && i < from) return i + 1;
+    return i;
+  }
   function move(from: number, to: number) {
-    const topic = queue[from];
-    if (!topic || !queue[to] || from === to || change.isPending) return;
-    const ids = queue.map((t) => t.id);
+    const topic = shown[from];
+    if (!topic || !shown[to] || from === to || change.isPending) return;
+    const ids = shown.map((t) => t.id);
     ids.splice(from, 1);
     ids.splice(to, 0, topic.id);
+    setOrder({ ids, base: queue });
     change.mutate(
       { type: "order", ids },
-      { onSuccess: () => announce(topic.title + " moved to position " + (to + 1)) },
+      {
+        onSuccess: () => announce(topic.title + " moved to position " + (to + 1)),
+        onError: () => setOrder(null),
+      },
     );
   }
   return (
@@ -90,16 +111,16 @@ export function TopicQueue({
         </p>
       )}
       <ol ref={list} className="divide-y divide-rule border-y border-rule">
-        {queue.map((t, i) => (
+        {shown.map((t, i) => (
           <li
             key={t.id}
+            data-id={t.id}
+            data-dragging={drag?.from === i || undefined}
+            style={rowStyle(i)}
             className={cn(
-              "relative grid grid-cols-[88px_minmax(0,1fr)] items-start gap-x-4 gap-y-2 py-3 sm:grid-cols-[112px_minmax(0,1fr)_auto]",
-              drag?.from === i && "bg-blue-wash",
-              drag?.to === i &&
-                drag.from !== i &&
-                "after:absolute after:inset-x-0 after:h-0.5 after:bg-blue",
-              drag?.to === i && (drag.from < i ? "after:bottom-0" : "after:top-0"),
+              "relative grid grid-cols-[88px_minmax(0,1fr)] items-start gap-x-4 gap-y-2 bg-bg py-3 sm:grid-cols-[112px_minmax(0,1fr)_auto]",
+              drag?.from === i &&
+                "z-10 border-transparent bg-panel shadow-float outline-8 outline-solid outline-panel",
             )}
           >
             <div
@@ -126,7 +147,7 @@ export function TopicQueue({
             </div>
             <div className="min-w-0 wrap-anywhere">
               <p className="text-12 tabular-nums text-text-2">
-                Video {firstVideoNumber + i}
+                Video {firstVideoNumber + slotOf(i)}
                 {!t.hook && ", no hook yet"}
               </p>
               <h3 className="text-14 font-semibold leading-5">{t.title}</h3>
@@ -146,7 +167,7 @@ export function TopicQueue({
                       size="icon"
                       className="size-11 sm:size-8 pointer-coarse:size-11"
                       aria-label={label}
-                      aria-disabled={!queue[i + delta] || change.isPending}
+                      aria-disabled={!shown[i + delta] || change.isPending}
                       onClick={() => move(i, i + delta)}
                     >
                       {delta === -1 ? <ArrowUp /> : <ArrowDown />}
@@ -192,4 +213,11 @@ export function TopicQueue({
       )}
     </section>
   );
+}
+
+/** The queue in the given order; topics the order doesn't know yet keep their place at the end. */
+function arrange(queue: QueuedTopic[], ids: string[]) {
+  const byId = new Map(queue.map((t) => [t.id, t]));
+  const known = ids.flatMap((id) => byId.get(id) ?? []);
+  return [...known, ...queue.filter((t) => !ids.includes(t.id))];
 }

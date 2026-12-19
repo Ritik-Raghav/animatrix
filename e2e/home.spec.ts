@@ -27,19 +27,27 @@ test("F06-T06: the topic queue reorders by keyboard and drag, survives refresh a
     });
     await frames.first().hover();
     await page.mouse.down();
-    // Check the insertion marker before committing the move.
-    await frames.nth(1).hover({ position: { x: 20, y: 16 } });
-    await expect
-      .poll(() => rows.nth(1).evaluate((el) => getComputedStyle(el, "::after").height))
-      .toBe("2px");
+    // The lifted row follows the pointer and the row it passes slides up out of its way.
+    const below = async () => (await frames.nth(1).boundingBox())!;
+    const box = await below();
+    await page.mouse.move(box.x + 20, box.y + box.height - 4, { steps: 8 });
+    await expect(rows.first()).toHaveAttribute("data-dragging", "true");
+    const offset = (el: Element) => new DOMMatrixReadOnly(getComputedStyle(el).transform).m42;
+    await expect.poll(() => rows.first().evaluate(offset)).toBeGreaterThan(40);
+    await expect.poll(() => rows.nth(1).evaluate(offset)).toBeLessThan(-40);
+    // Escape puts everything back.
     await page.keyboard.press("Escape");
     await page.mouse.up();
+    await expect.poll(() => rows.nth(1).evaluate(offset)).toBe(0);
     await expect(rows.first()).toContainText("Moon");
     await frames.first().hover();
     await page.mouse.down();
-    await frames.nth(1).hover({ position: { x: 20, y: 16 } });
+    await page.mouse.move(box.x + 20, box.y + box.height - 4, { steps: 8 });
     await page.mouse.up();
     await expect(rows.first()).toContainText("Sun");
+    // It glides into its new place and comes to rest there.
+    await expect.poll(() => rows.nth(1).evaluate(offset)).toBe(0);
+    await expect(rows.nth(1)).not.toHaveAttribute("data-dragging");
   }
   // Home shows the same order; using a topic from the queue keeps the other draft.
   await page.goto("/");
