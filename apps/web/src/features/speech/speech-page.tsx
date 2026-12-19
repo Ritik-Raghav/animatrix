@@ -25,6 +25,7 @@ import {
   useGenerateSpeech,
   useRedoLine,
 } from "./speech-api";
+import { VoicePlayer, type VoicePlayerControls } from "../projects/voice-player";
 import { SpeechComposer } from "./speech-composer";
 import { clock, speechStatus, TONE_CLASS } from "./speech-status";
 
@@ -70,7 +71,7 @@ function Loaded({ speech }: { speech: SpeechView }) {
   const redo = useRedoLine(speech.id);
   const cancel = useCancelSpeech(speech.id);
   const remove = useDeleteSpeech(speech.id);
-  const player = useRef<HTMLAudioElement>(null);
+  const player = useRef<VoicePlayerControls>(null);
   const [now, setNow] = useState(0);
   const [confirming, setConfirming] = useState(false);
   const job = speech.job;
@@ -81,12 +82,7 @@ function Loaded({ speech }: { speech: SpeechView }) {
     (l) => l.start !== null && l.duration !== null && now >= l.start && now < l.start + l.duration,
   );
 
-  const playFrom = (seconds: number) => {
-    const audio = player.current;
-    if (!audio) return;
-    audio.currentTime = seconds;
-    void audio.play().catch(() => undefined);
-  };
+  const playFrom = (seconds: number) => player.current?.playFrom(seconds);
 
   return (
     <>
@@ -156,15 +152,17 @@ function Loaded({ speech }: { speech: SpeechView }) {
         {redo.error && <Notice tone="error">{redo.error.message}</Notice>}
 
         {speech.audio && (
-          <audio
-            ref={player}
+          <VoicePlayer
             key={speech.audio.wav}
+            controls={player}
+            label={speech.outOfDate ? "Narration (earlier text)" : "Narration"}
             src={speech.audio.mp3}
-            controls
-            preload="metadata"
-            aria-label="The narration"
-            onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)}
-            className="w-full"
+            duration={speech.audio.duration}
+            peaks={speech.audio.peaks}
+            words={speech.words}
+            onTime={setNow}
+            // The page header's rule sits just above.
+            className="border-t-0 pt-0"
           />
         )}
 
@@ -195,7 +193,9 @@ function Loaded({ speech }: { speech: SpeechView }) {
                       {clock(line.start)}
                     </button>
                   ) : (
-                    <span className="text-13 tabular-nums text-text-3">–</span>
+                    <span aria-hidden className="text-13 tabular-nums text-text-2">
+                      –
+                    </span>
                   )}
                   <div className="min-w-0">
                     <p className="text-14 wrap-anywhere">{line.text}</p>

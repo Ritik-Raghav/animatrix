@@ -60,7 +60,9 @@ test("Text to speech: listen line by line, redo a flagged line and download", as
 
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(speech.title);
   await expect(page.getByText("0:11, read by Aiden.")).toBeVisible();
-  await expect(page.getByLabel("The narration")).toHaveAttribute("src", speech.audio.mp3);
+  await expect(page.locator("audio")).toHaveAttribute("src", speech.audio.mp3);
+  await expect(page.getByRole("slider", { name: "Seek narration" })).toBeVisible();
+  await expect(page.getByText("Narration", { exact: true })).toBeVisible();
   const lines = page.getByRole("region", { name: "Lines" }).getByRole("listitem");
   await expect(lines).toHaveCount(3);
   await expect(lines.nth(1)).toContainText("drawn out at the end");

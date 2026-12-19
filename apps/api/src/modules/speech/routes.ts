@@ -102,6 +102,10 @@ export function toSpeechView(row: SpeechRow): SpeechView {
         }
       : null,
     outOfDate: Boolean(audio && audio.scriptId !== content.textId),
+    words:
+      audio && audio.scriptId === content.textId
+        ? audio.lines.flatMap((l) => l.words.map((w) => ({ w: w.w, s: w.s + l.start, e: w.e + l.start }))) // prettier-ignore
+        : [],
     lines: content.lines.map((l) => {
       const t = audio?.scriptId === content.textId ? timed.get(l.id) : undefined;
       return {

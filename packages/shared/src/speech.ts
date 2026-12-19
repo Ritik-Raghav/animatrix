@@ -107,6 +107,8 @@ export const speechViewSchema = z.object({
     .nullable(),
   /** True when the text changed after the audio was made. */
   outOfDate: z.boolean(),
+  /** Every word with its time in the master, for the waveform player's transcript. */
+  words: z.array(z.object({ w: z.string(), s: z.number(), e: z.number() })).default([]),
   lines: z.array(
     z.object({
       id: z.uuid(),

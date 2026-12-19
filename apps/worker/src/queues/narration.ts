@@ -17,6 +17,28 @@ import { runTool, ToolError } from "../runners/python";
 import { withGpuLock } from "../gpu-lock";
 import type { TtsProcessorDeps } from "./tts";
 
+/** What video-studio's voice batch is doing, in words, from its stage and count. */
+export function batchPhase(stage: string, count: string | undefined, total: number) {
+  const n = Number(count);
+  const of = Number.isFinite(n) && n > 0 ? `, ${Math.min(n, total)} of ${total}` : "";
+  switch (stage) {
+    case "generating":
+      return `Generating takes${of}`;
+    case "transcribing":
+      return `Transcribing each take to check the words${of}`;
+    case "checking":
+      return `Checking pace, drawl and effort${of}`;
+    case "retrying":
+      return "Redoing the takes that failed the checks";
+    case "indexing":
+      return "Mastering and aligning every word";
+    case "ready":
+      return "Finishing";
+    default:
+      return "Generating and checking takes";
+  }
+}
+
 export function register(takes: TakeQc[]) {
   const median = (values: number[]) => {
     const sorted = values.sort((a, b) => a - b);
@@ -185,6 +207,8 @@ export async function produce(
         ...(deps.fetch ? { fetch: deps.fetch } : {}),
       });
     if (voice.provider === "qwenLocal" && deps.pipeline.voice2) {
+      // The first take waits for the model to load: say so rather than sit on the last message.
+      await progress(1, "Loading the voice model");
       const result = await tool(
         "video_studio",
         {
@@ -205,10 +229,10 @@ export async function produce(
         },
         {
           ...options,
-          onProgress: ({ pct }) => {
+          onProgress: ({ pct, stage, msg }) => {
             void progress(
               Math.min(request.mode === "redo" ? 91 : 99, pct),
-              "Generating and checking takes",
+              batchPhase(stage, msg, todo.length * request.takes),
             ).catch(() => undefined);
           },
         },
@@ -239,6 +263,7 @@ export async function produce(
       }
       todo = [];
     }
+    if (todo.length) await progress(1, "Loading the voice and generating the first take");
     for (let round = 0; round < 3 && todo.length; round++) {
       const pending = [];
       const count = round ? 3 : request.takes;

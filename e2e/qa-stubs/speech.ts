@@ -21,6 +21,17 @@ const line = (n: number, text: string, start: number | null, duration: number | 
   warnings,
 }); // prettier-ignore
 const BUILD = "0190dddd-0000-7000-8000-0000000000f1";
+/** A speech-like envelope: three phrases with short pauses between them. */
+const PEAKS = Array.from({ length: 256 }, (_, i) => {
+  const t = i / 256;
+  const pause = [0.31, 0.68].some((p) => Math.abs(t - p) < 0.025) ? 0.05 : 1;
+  return Math.round(pause * (0.35 + 0.45 * Math.abs(Math.sin(i * 0.7)) * Math.abs(Math.sin(i * 0.13))) * 1000) / 1000; // prettier-ignore
+});
+/** Word times across a line, as the aligner returns them. */
+const timed = (text: string, start: number, duration: number) => {
+  const words = text.split(" ");
+  return words.map((w, i) => ({ w, s: start + (duration * i) / words.length, e: start + (duration * (i + 0.9)) / words.length })); // prettier-ignore
+};
 
 export function speeches() {
   return [
@@ -62,9 +73,14 @@ export function speeches() {
         wav: `${W}/${SPEECH_IDS.voiced}/media/${BUILD}/narration.wav`,
         mp3: `${W}/${SPEECH_IDS.voiced}/media/${BUILD}/narration.mp3`,
         duration: 11.4,
-        peaks: [],
+        peaks: PEAKS,
       },
       outOfDate: false,
+      words: [
+        ...timed("Light from the Sun is eight minutes old when it reaches you.", 0, 3.6),
+        ...timed("Look at a star and you see it as it was years ago.", 4.1, 3.3),
+        ...timed("The night sky is a picture of the past.", 7.9, 3.1),
+      ],
       lines: [
         line(1, "Light from the Sun is eight minutes old when it reaches you.", 0, 3.6),
         line(2, "Look at a star and you see it as it was years ago.", 4.1, 3.3, [

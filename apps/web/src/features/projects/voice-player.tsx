@@ -1,8 +1,13 @@
-import { useRef, useState, useEffect } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Pause, Play } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { fmt } from "@animatrix/shared";
+
+/** Lets a page play the narration from a moment (a line's start, say). */
+export interface VoicePlayerControls {
+  playFrom: (seconds: number) => void;
+}
 
 export function VoicePlayer({
   src,
@@ -15,6 +20,9 @@ export function VoicePlayer({
   muted = false,
   picture,
   onSeek,
+  onTime,
+  controls,
+  className,
 }: {
   src: string | Blob;
   words: { w: string; s: number; e: number }[];
@@ -26,6 +34,10 @@ export function VoicePlayer({
   muted?: boolean;
   picture?: (time: number) => React.ReactNode;
   onSeek?: (seconds: number) => void;
+  /** The playhead, as it moves. */
+  onTime?: (seconds: number) => void;
+  controls?: Ref<VoicePlayerControls>;
+  className?: string;
 }) {
   const audio = useRef<HTMLAudioElement>(null);
   useEffect(() => {
@@ -49,15 +61,19 @@ export function VoicePlayer({
     let frame = 0;
     function tick() {
       const player = audio.current;
-      if (player && !scrub.current && !player.seeking) setTime(player.currentTime);
+      if (player && !scrub.current && !player.seeking) {
+        setTime(player.currentTime);
+        onTime?.(player.currentTime);
+      }
       frame = requestAnimationFrame(tick);
     }
     tick();
     return () => cancelAnimationFrame(frame);
-  }, [playing]);
+  }, [playing, onTime]);
   function seek(value: number) {
     setTime(value);
     onSeek?.(value);
+    onTime?.(value);
     if (audio.current) audio.current.currentTime = value;
   }
   function play(offset = time) {
@@ -69,12 +85,18 @@ export function VoicePlayer({
       if (!(cause instanceof DOMException && cause.name === "AbortError")) setError(true);
     });
   }
+  useImperativeHandle(controls, () => ({
+    playFrom(seconds: number) {
+      seek(seconds);
+      play(seconds);
+    },
+  }));
   function position(input: HTMLInputElement, x: number) {
     const { left, width } = input.getBoundingClientRect();
     return Math.max(0, Math.min(duration, ((x - left) / width) * duration));
   }
   return (
-    <div className="grid min-w-0 gap-3 border-y border-rule py-4">
+    <div className={cn("grid min-w-0 gap-3 border-y border-rule py-4", className)}>
       <audio
         ref={audio}
         muted={muted}
