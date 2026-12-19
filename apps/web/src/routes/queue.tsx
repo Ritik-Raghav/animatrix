@@ -1,4 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { studioOverviewQuery } from "@/features/home/use-studio";
+import { pageData } from "@/lib/route-data";
 import { Page, PageHeader } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -7,7 +9,10 @@ import { FIRST_QUEUED_VIDEO } from "@/features/home/sample-studio-service";
 import { useHomeDraft } from "@/features/home/use-home-draft";
 import { useStudioOverview } from "@/features/home/use-studio";
 
-export const Route = createFileRoute("/queue")({ component: QueuePage });
+export const Route = createFileRoute("/queue")({
+  loader: ({ context }) => pageData(context.queryClient, studioOverviewQuery),
+  component: QueuePage,
+});
 
 function QueuePage() {
   const overview = useStudioOverview();

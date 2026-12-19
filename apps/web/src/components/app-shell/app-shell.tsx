@@ -6,6 +6,7 @@ import { STORAGE_KEYS, storage } from "@/lib/storage";
 import { useHotkey } from "@/lib/use-hotkey";
 import { Header } from "./header";
 import { useLiveEvents } from "@/lib/use-live-events";
+import { NavigationProgress } from "./navigation-progress";
 import { Sidebar } from "./sidebar";
 
 export function AppShell() {
@@ -27,6 +28,7 @@ export function AppShell() {
 
   return (
     <div className="flex min-h-dvh">
+      <NavigationProgress />
       <a
         href="#main"
         className="sr-only z-50 rounded-control bg-blue px-4 py-2 text-on-blue focus:not-sr-only focus:fixed focus:left-4 focus:top-4"
@@ -39,9 +41,10 @@ export function AppShell() {
         <main id="main" tabIndex={-1} className="min-w-0 flex-1 outline-none">
           <motion.div
             key={pathname}
-            initial={{ opacity: 0, y: 4 }}
+            // The data is usually ready by now (route loaders), so a short settle is enough.
+            initial={{ opacity: 0, y: 2 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.24, ease: [0.2, 0.7, 0.1, 1] }}
+            transition={{ duration: 0.18, ease: [0.2, 0.7, 0.1, 1] }}
           >
             <Outlet />
           </motion.div>

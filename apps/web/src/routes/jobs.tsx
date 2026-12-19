@@ -1,4 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
+import { jobsQuery } from "@/features/jobs/jobs-api";
+import { pageData } from "@/lib/route-data";
 import { createFileRoute } from "@tanstack/react-router";
 import { pageSearch } from "@/lib/use-page";
 import { Page, PageHeader } from "@/components/page";
@@ -11,6 +13,9 @@ import { systemStatusQuery } from "@/lib/system-status";
 
 export const Route = createFileRoute("/jobs")({
   validateSearch: pageSearch,
+  loaderDeps: ({ search }) => ({ page: search.page ?? 1 }),
+  loader: ({ context, deps }) =>
+    pageData(context.queryClient, jobsQuery("all", deps.page), systemStatusQuery),
   component: JobsPage,
 });
 

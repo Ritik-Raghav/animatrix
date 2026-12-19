@@ -1,39 +1,14 @@
-import { jobPageSchema, STEPS, type JobListItem } from "@animatrix/shared";
-import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
+import { STEPS, type JobListItem } from "@animatrix/shared";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { FILTERS, JOBS_PAGE_SIZE as PAGE_SIZE, jobsQuery, type Filter } from "./jobs-api";
 import { useState } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { Chip } from "@/components/ui/chip";
 import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
-import { apiGet } from "@/lib/api";
 import { usePage } from "@/lib/use-page";
 import { Pagination } from "@/components/pagination";
-
-const FILTERS = [
-  { value: "all", label: "All" },
-  { value: "running", label: "Running" },
-  { value: "failed", label: "Failed" },
-] as const;
-type Filter = (typeof FILTERS)[number]["value"];
-
-const PAGE_SIZE = 25;
-const jobsQuery = (filter: Filter, page: number) =>
-  queryOptions({
-    queryKey: ["jobs", filter, page],
-    queryFn: ({ signal }) =>
-      apiGet(
-        `/api/v1/jobs?${new URLSearchParams({
-          ...(filter === "all" ? {} : { state: filter }),
-          page: String(page),
-          pageSize: String(PAGE_SIZE),
-        }).toString()}`,
-        jobPageSchema,
-        { signal },
-      ),
-    // Keep the current page on screen while the next one loads.
-    placeholderData: keepPreviousData,
-  });
 
 const KIND: Record<string, string> = {
   sample_pitch: "Pitch draft",

@@ -1,10 +1,20 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { STEPS, type ProjectsQuery } from "@animatrix/shared";
 import { usePage } from "@/lib/use-page";
 import { studioService } from "../home/use-studio";
 
 export const PROJECTS_PAGE_SIZE = 20;
+
+/** One page of the Projects list: the hook's query, and the route loader's for page `n`. */
+export const projectsListQuery = (query: ProjectsQuery) =>
+  queryOptions({
+    queryKey: ["studio", "projects", query],
+    queryFn: () => studioService.getProjects(query),
+    placeholderData: keepPreviousData,
+  });
+export const firstProjectsQuery = (page: number) =>
+  projectsListQuery({ page, pageSize: PROJECTS_PAGE_SIZE, q: "", sort: "recent" });
 
 const initial = { query: "", status: "", step: "", month: "", sort: "recent" };
 
@@ -25,11 +35,7 @@ export function useProjects() {
     month: filters.month || undefined,
     sort: filters.sort,
   } as ProjectsQuery;
-  const list = useQuery({
-    queryKey: ["studio", "projects", query],
-    queryFn: () => studioService.getProjects(query),
-    placeholderData: keepPreviousData,
-  });
+  const list = useQuery(projectsListQuery(query));
   const data = list.data;
   const paged = data?.projects ?? [];
   // The preview follows the page: the chosen project if it's on it, else the page's first.
