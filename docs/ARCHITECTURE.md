@@ -129,9 +129,10 @@ animatrix/
 │   └── config/                 shared tsconfig, eslint, prettier, vitest presets
 ├── services/
 │   ├── pipeline-py/            Python media tools with a JSON CLI contract + pytest
-│   └── tts/                    Qwen3-TTS FastAPI service (from tts-studio)
+│   └── voice-server/           Qwen3-TTS FastAPI service (ported from tts-studio), its pinned requirements and model downloader
 ├── infra/
-│   ├── docker-compose.yml      postgres, redis, migrate, api, worker, web, tts
+│   ├── docker-compose.yml      postgres, redis, migrate, api, worker, web
+│   ├── docker-compose.gpu.yml  overlay: the voice server and a GPU worker with the audio tools
 │   └── docker/                 Dockerfiles
 ├── e2e/                        Playwright tests
 ├── docs/                       FEATURES.md, ARCHITECTURE.md, ADRs
@@ -382,12 +383,15 @@ The worker skips synthesis, applies noise reduction and EQ, and runs the MMS enc
 
 For manual changes and the adapter route, `voice_build` masters each chosen take at −19 LUFS, splits paragraphs by forced alignment, checks the resulting clips and joins them with 0.35 s paragraph gaps or 0.9 s section gaps. A line replacement reuses unchanged mastered clips and word spans and updates subsequent offsets. The voice artefact links to the script ID, take IDs and build ID and stores the timing, waveform and checks. The API serves the current version’s WAV, MP3 and take WAVs at `/projects/:projectId/voice/audio/:file` under the workspace. Only worker builds and restores can supply file references. The host worker needs FFmpeg, an absolute `PIPELINE_PYTHON` path and the Whisper and MMS models.
 
-Same pattern: `TtsAdapter.synthesize({ text, voiceId, settings: { speed, style, seed } }) → WAV 48 kHz mono`, plus `listVoices` and `testConnection`. Adapters: `qwenLocal` (HTTP to the creator's Qwen3-TTS service, tts-studio, at `TTS_URL`), `elevenlabs` (official SDK, `pcm_24000`) and `openaiTts` (official SDK, `gpt-4o-mini-tts`, raw PCM). Each converts its output with ffmpeg (`aresample=48000`, `atempo` for speed where the provider has none), so the API and worker images install ffmpeg. **Own recording** isn't an adapter; it's an upload path that goes through the same QC and alignment.
+Same pattern: `TtsAdapter.synthesize({ text, voiceId, settings: { speed, style, seed } }) → WAV 48 kHz mono`, plus `listVoices` and `testConnection`. Adapters: `qwenLocal` (HTTP to the Qwen3-TTS voice server at `TTS_URL`, started on demand), `elevenlabs` (official SDK, `pcm_24000`) and `openaiTts` (official SDK, `gpt-4o-mini-tts`, raw PCM). Each converts its output with ffmpeg (`aresample=48000`, `atempo` for speed where the provider has none), so the API and worker images install ffmpeg. **Own recording** isn't an adapter; it's an upload path that goes through the same QC and alignment.
 
 - Voice credentials are `ProviderCredential` rows with `kind: tts`, sealed like LLM keys. The default voice, the pronunciation dictionary and the voice profile live in `Workspace.profile` (`voice`, `pronunciations`, `voiceProfile`).
 - The API applies the dictionary (`applyPronunciations`, whole words only) to the preview text and hashes provider, voice, settings and text into a cache key. A cached `VoicePreview` returns at once; otherwise a `voice_preview` job goes on the `tts` queue and the browser polls `GET /jobs/:id`, then plays `GET /voice/previews/:id`.
 - The voice profile is measured in the API from the uploaded clip (raw request body, 30 MB limit): median pitch by YIN, integrated loudness per BS.1770-4 and spectral tilt from third-octave bands.
-- Inside Docker, tts-studio must listen on `0.0.0.0` (`TTS_HOST=0.0.0.0`) to be reachable at `host.docker.internal:8765`.
+- **The local voice** (`packages/tts/src/runtime.ts`): the environment is Animatrix's own (`<data>/voice-runtime/env`, recorded in `state.json`) or the creator's (`PIPELINE_PYTHON`, if it imports the voice packages); the models are found in the shared Hugging Face cache. `GET /workspaces/:id/voice/local` reports the card, disk, parts and a verdict (ready, install, cloud, no space, no Python); `POST …/install` queues a `voice_setup` job on the `tts` queue that builds the environment with uv, downloads missing models with byte progress (resumable), records what it downloaded and starts the server; `POST …/cancel` stops it; `DELETE …` removes only what Animatrix installed. The routes are host only.
+- The voice server starts detached when an adapter call finds nothing at a local `TTS_URL` (`ensureVoiceServer`, from the API and the worker), loads the weights per job under the shared device lock, and exits after `VOICE_IDLE_EXIT` seconds idle. The worker's audio tools use the installed environment when `PIPELINE_PYTHON` isn't set.
+- **Docker (`docker-compose.gpu.yml`):** the `voice` target runs the server with no idle exit; `worker-gpu` puts Node and the worker on the same Python environment, so the audio tools run on the card. Both request the GPU (`gpus: all`) and share a `models` volume (`HF_HOME=/models`), which the API mounts read-only to see what's installed. The API can't see the card from its container, so the Local voice check uses the GPU the voice server reports in `/api/status`.
+- Without the overlay, a voice server on the host must listen on `0.0.0.0` (`TTS_HOST=0.0.0.0`) to be reachable at `host.docker.internal:8765`.
 
 ### 7.6 Secrets
 
@@ -480,6 +484,7 @@ REST, JSON, versioned under `/api/v1`. All bodies are validated with Zod schemas
 | Steps        | `GET /projects/:id/steps` · `POST /projects/:id/steps/:kind/run` · `/approve` · `/request-changes` · `/unlock` · `/cancel`                                                                                                         |
 | Artefacts    | `GET /artefacts/:id` · `GET /artefacts/:id/versions` · `GET /artefacts/:id/versions/:n` · `POST /artefacts/:id/versions` (manual edit) · `POST /artefacts/:id/restore/:n` · `GET /artefacts/:id/diff?from=&to=`                    |
 | Animation    | `GET/POST /workspaces/:id/clips` · `GET/DELETE /clips/:cid` · `POST /clips/:cid/generate` · `/render` · `/cancel` · `GET /clips/:cid/media/:file` (F30)                                                                            |
+| Library      | `GET /workspaces/:id/library` · `GET /library/sounds/:aid/file` · `POST /library/sounds?role=&title=&creator=&page=&licence=&attribution=&checked=` (raw file) · `DELETE /library/sounds/:aid` (F24)                               |
 | Speech       | `GET/POST /workspaces/:id/speech` · `GET/DELETE /speech/:sid` · `POST /speech/:sid/generate` · `/redo` · `/cancel` · `GET /speech/:sid/media/:build/narration.wav\|mp3` (F31)                                                      |
 | Script tools | `POST /lint/script` (fast, synchronous) · `POST /spellcheck`                                                                                                                                                                       |
 | Assets       | `POST /assets/upload-url` (pre-signed, multipart) · `POST /assets/:id/complete` · `GET /assets` · `GET /assets/:id/download-url` · `PATCH /assets/:id` (licence)                                                                   |
@@ -492,12 +497,12 @@ REST, JSON, versioned under `/api/v1`. All bodies are validated with Zod schemas
 
 - **Idempotency:** `POST …/run` takes an `Idempotency-Key` header; the key is unique on `Job` (`F23-T05`).
 - **Optimistic concurrency:** state-changing step and artefact routes take `If-Match: <version>` and return 409 on mismatch.
-- **Pagination:** cursor based (`?cursor=&limit=`).
+- **Pagination:** lists that grow without limit (`GET /jobs`, `…/clips`, `…/speech`) take `?page=&pageSize=` (at most 100) and return the page with `total`, newest first with the id as a tie-breaker. Projects and the library load whole and page in the browser. The web app keeps the page in the address (`?page=2`), resets it when a filter changes, and shows "51–100 of 228" with previous, next and page numbers.
 - **Authorisation:** one policy table (`apps/api/src/modules/auth/policy.ts`) maps `(role, action)` to allow/deny, and the `X-T01` matrix test reads the same table. Resources from other workspaces return **404**, so their existence isn't revealed.
 
 ### Built in M3a
 
-Routes live under the workspace while the built-in local workspace stands in for accounts: `GET /workspaces/:id/studio` (Home's overview: active projects, the queue, recent approvals), `GET/POST /workspaces/:id/projects`, `GET/PATCH/DELETE /workspaces/:id/projects/:pid`, `POST …/projects/:pid/steps/:kind/run|approve|request-changes|cancel|reopen|unlock`, `GET/POST …/steps/:kind/versions`, `POST …/steps/:kind/versions/:n/restore`, `GET/POST /workspaces/:id/topic-queue`, `PATCH/DELETE …/topic-queue/:item`, `PUT …/topic-queue/order`, `GET /jobs?state=` and `GET /workspaces/:id/events` (SSE). A project's brief (topic, hook, format) is stored on `Project.brief`; a pick-one decision is stored on `ArtefactVersion.choice`. Deleting a project is a soft delete and returns its topic to the queue.
+Routes live under the workspace while the built-in local workspace stands in for accounts: `GET /workspaces/:id/studio` (Home's overview: active projects, the queue, recent approvals), `GET/POST /workspaces/:id/projects`, `GET/PATCH/DELETE /workspaces/:id/projects/:pid`, `POST …/projects/:pid/steps/:kind/run|approve|request-changes|cancel|reopen|unlock`, `GET/POST …/steps/:kind/versions`, `POST …/steps/:kind/versions/:n/restore`, `GET/POST /workspaces/:id/topic-queue`, `PATCH/DELETE …/topic-queue/:item`, `PUT …/topic-queue/order`, `GET /jobs?state=` and `GET /workspaces/:id/events` (SSE). A project's brief (topic, hook, format) is stored on `Project.brief`; a pick-one decision is stored on `ArtefactVersion.choice`. Deleting a project, a clip or a speech is permanent: the row goes (steps and versions cascade, jobs stay in the history without it), its folders in the data directory are removed (`voice/`, `animation/`, `sound/` and `render/<projectId>`, `clips/<id>`, `speech/<id>`), and the reply says how many bytes were freed. A project returns its topic to the queue; a job still writing after a clip or speech is deleted removes its own leftovers.
 
 ### Real-time
 
