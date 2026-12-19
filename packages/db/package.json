@@ -9,7 +9,6 @@
   },
   "scripts": {
     "generate": "prisma generate",
-    "build": "prisma generate",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

@@ -30,7 +30,7 @@ RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lock
 # ─── Build everything ───
 FROM deps AS build
 COPY . .
-RUN bun run --cwd packages/db build \
+RUN bun run --cwd packages/db generate \
  && bun run --cwd apps/api build \
  && bun run --cwd apps/worker build \
  && bun run --cwd apps/web build

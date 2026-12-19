@@ -3,26 +3,26 @@
   "globalEnv": ["NODE_ENV", "ANIMATRIX_MODE"],
   "tasks": {
     "build": {
-      "dependsOn": ["^build", "generate"],
+      "dependsOn": ["^build", "^generate", "generate"],
       "outputs": ["dist/**", "src/generated/**"]
     },
     "dev": {
-      "dependsOn": ["^build", "generate"],
+      "dependsOn": ["^build", "^generate", "generate"],
       "cache": false,
       "persistent": true
     },
     "lint": {
-      "dependsOn": ["^build", "generate"]
+      "dependsOn": ["^build", "^generate", "generate"]
     },
     "typecheck": {
-      "dependsOn": ["^build", "generate"]
+      "dependsOn": ["^build", "^generate", "generate"]
     },
     "test": {
-      "dependsOn": ["^build", "generate"],
+      "dependsOn": ["^build", "^generate", "generate"],
       "outputs": ["coverage/**"]
     },
     "test:int": {
-      "dependsOn": ["^build", "generate"],
+      "dependsOn": ["^build", "^generate", "generate"],
       "cache": false,
       "passThroughEnv": ["ANIMATRIX_CHROME", "PIPELINE_PYTHON"]
     },
