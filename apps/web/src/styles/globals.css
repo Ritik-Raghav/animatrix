@@ -100,6 +100,18 @@
   }
 }
 
+/* Placeholders: hidden for the first 150 ms (a quick load shows none), then a slow, shallow pulse. */
+@keyframes skeleton-pulse {
+  50% {
+    opacity: 0.55;
+  }
+}
+.skeleton {
+  animation:
+    fade-in var(--dur-base) var(--ease-out) 150ms both,
+    skeleton-pulse 1.8s var(--ease-in-out) 330ms infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -1,3 +1,4 @@
+import { RowsSkeleton } from "@/components/rows-skeleton";
 import { STEPS, type JobListItem } from "@animatrix/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -6,7 +7,6 @@ import { useState } from "react";
 import { EmptyState } from "@/components/empty-state";
 import { Chip } from "@/components/ui/chip";
 import { Segmented } from "@/components/ui/segmented";
-import { Skeleton } from "@/components/ui/skeleton";
 import { usePage } from "@/lib/use-page";
 import { Pagination } from "@/components/pagination";
 
@@ -74,7 +74,7 @@ export function JobList() {
         />
       </div>
       {jobs.isPending ? (
-        <Skeleton className="h-40" aria-label="Loading jobs" />
+        <RowsSkeleton rows={6} label="Loading jobs" />
       ) : jobs.isError ? (
         <p role="alert" className="text-14 text-red">
           Jobs didn't load. {jobs.error.message}

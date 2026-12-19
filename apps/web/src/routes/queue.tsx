@@ -1,3 +1,4 @@
+import { RowsSkeleton } from "@/components/rows-skeleton";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { studioOverviewQuery } from "@/features/home/use-studio";
 import { pageData } from "@/lib/route-data";
@@ -41,12 +42,10 @@ function QueuePage() {
           }}
         />
       ) : (
-        <div className="grid gap-3" aria-busy="true" aria-label="Loading the queue">
-          <Skeleton className="h-8 w-48" />
-          <Skeleton className="h-16" />
-          <Skeleton className="h-16" />
-          <Skeleton className="h-16" />
-        </div>
+        <>
+          <Skeleton className="mb-3 h-8 w-48" />
+          <RowsSkeleton rows={4} label="Loading the queue" lead="frame" />
+        </>
       )}
     </Page>
   );

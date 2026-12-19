@@ -1,3 +1,4 @@
+import { RowsSkeleton } from "@/components/rows-skeleton";
 import {
   LIBRARY_TYPE_LABEL,
   LIBRARY_TYPES,
@@ -325,11 +326,10 @@ export function LibraryPage() {
           <Button onClick={() => void library.refetch()}>Try again</Button>
         </div>
       ) : !view ? (
-        <div className="grid gap-2" aria-busy="true" aria-label="Loading the library">
-          {Array.from({ length: 6 }, (_, i) => (
-            <Skeleton key={i} className="h-12" />
-          ))}
-        </div>
+        <>
+          <Skeleton className="mb-3 h-3 w-72 max-w-full" />
+          <RowsSkeleton rows={8} label="Loading the library" lead="button" />
+        </>
       ) : (
         <>
           <p className="mb-2 text-13 text-text-2" aria-live="polite">

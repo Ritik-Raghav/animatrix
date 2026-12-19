@@ -1,3 +1,4 @@
+import { RowsSkeleton } from "@/components/rows-skeleton";
 import {
   DISK_CATEGORY_LABEL,
   type DiskCategory,
@@ -216,12 +217,20 @@ export function StoragePage() {
           <Button onClick={() => void storage.refetch()}>Try again</Button>
         </div>
       ) : !view ? (
-        <div className="grid gap-3" aria-busy="true" aria-label="Measuring storage">
-          <Skeleton className="h-10 w-48" />
-          <Skeleton className="h-3" />
-          {Array.from({ length: 5 }, (_, i) => (
-            <Skeleton key={i} className="h-12" />
-          ))}
+        <div aria-busy="true">
+          {/* The meter: the total, the folder, the bar and its legend. */}
+          <div className="grid gap-3 border-b border-rule pb-6">
+            <Skeleton className="h-9 w-56 max-w-full" />
+            <Skeleton className="h-3 w-80 max-w-full" />
+            <Skeleton className="mt-2 h-3" />
+            <div className="flex flex-wrap gap-x-6 gap-y-2">
+              {["w-24", "w-28", "w-32", "w-24"].map((w, i) => (
+                <Skeleton key={i} className={`h-3 ${w}`} />
+              ))}
+            </div>
+          </div>
+          <Skeleton className="mt-8 mb-3 h-4 w-36" />
+          <RowsSkeleton rows={5} label="Loading what uses space" />
         </div>
       ) : (
         <>

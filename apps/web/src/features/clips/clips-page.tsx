@@ -1,3 +1,4 @@
+import { RowsSkeleton } from "@/components/rows-skeleton";
 import type { ClipView } from "@animatrix/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -5,7 +6,6 @@ import { Page, PageHeader } from "@/components/page";
 import { Pagination } from "@/components/pagination";
 import { usePage } from "@/lib/use-page";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
 import { LIST_PAGE_SIZE, clipsQuery, useCreateClip } from "./clip-api";
 import { ClipComposer } from "./clip-composer";
@@ -80,11 +80,7 @@ export function ClipsPage() {
             <Button onClick={() => void clips.refetch()}>Try again</Button>
           </div>
         ) : !clips.data ? (
-          <div className="grid gap-2" aria-busy="true" aria-label="Loading animations">
-            <Skeleton className="h-11" />
-            <Skeleton className="h-11" />
-            <Skeleton className="h-11" />
-          </div>
+          <RowsSkeleton rows={4} label="Loading animations" detail={false} />
         ) : clips.data.clips.length ? (
           <ul className="divide-y divide-rule border-y border-rule">
             {clips.data.clips.map((clip) => (

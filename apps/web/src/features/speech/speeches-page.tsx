@@ -1,3 +1,4 @@
+import { RowsSkeleton } from "@/components/rows-skeleton";
 import type { SpeechView } from "@animatrix/shared";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -5,7 +6,6 @@ import { Page, PageHeader } from "@/components/page";
 import { Pagination } from "@/components/pagination";
 import { usePage } from "@/lib/use-page";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
 import { LIST_PAGE_SIZE, speechesQuery, useCreateSpeech } from "./speech-api";
 import { SpeechComposer } from "./speech-composer";
@@ -80,11 +80,7 @@ export function SpeechesPage() {
             <Button onClick={() => void speeches.refetch()}>Try again</Button>
           </div>
         ) : !speeches.data ? (
-          <div className="grid gap-2" aria-busy="true" aria-label="Loading speeches">
-            <Skeleton className="h-11" />
-            <Skeleton className="h-11" />
-            <Skeleton className="h-11" />
-          </div>
+          <RowsSkeleton rows={4} label="Loading speeches" detail={false} />
         ) : speeches.data.speeches.length ? (
           <ul className="divide-y divide-rule border-y border-rule">
             {speeches.data.speeches.map((speech) => (
