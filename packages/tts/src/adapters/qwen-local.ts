@@ -6,7 +6,7 @@ import type { SynthesisRequest, TtsAdapter, TtsAdapterOptions } from "../types";
 
 export const DEFAULT_TTS_URL = "http://127.0.0.1:8765";
 export const START_TTS_HINT =
-  "Start TTS service: run ./run.sh in the tts-studio folder, wait for the model to load, then check again.";
+  "Start TTS service: install the local voice in AI providers → Voice (it then starts by itself), or start your own, then check again.";
 
 class BadRequest extends AiError {
   readonly code = "bad_request";
@@ -58,7 +58,11 @@ export function qwenLocalAdapter(options: TtsAdapterOptions = {}): TtsAdapter {
   const base = (options.baseUrl ?? DEFAULT_TTS_URL).replace(/\/+$/, "");
   const fetcher = options.fetch ?? fetch;
 
-  async function call(path: string, init: RequestInit & { timeoutMs?: number } = {}) {
+  let started = false;
+  async function call(
+    path: string,
+    init: RequestInit & { timeoutMs?: number } = {},
+  ): Promise<Response> {
     const { timeoutMs = 10_000, signal, ...rest } = init;
     const timeout = AbortSignal.timeout(timeoutMs);
     let res: Response;
@@ -69,6 +73,12 @@ export function qwenLocalAdapter(options: TtsAdapterOptions = {}): TtsAdapter {
       });
     } catch (err) {
       if (signal?.aborted) throw err;
+      // Not running: start the installed voice server once, then ask again.
+      if (options.ensureServer && !started && !timeout.aborted) {
+        started = true;
+        await options.ensureServer();
+        return call(path, init);
+      }
       throw new ProviderUnavailable(
         `The TTS service ${timeout.aborted ? "didn't answer in time" : "isn't running"} at ${base}.`,
         undefined,

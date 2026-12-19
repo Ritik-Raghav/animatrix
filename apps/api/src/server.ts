@@ -2,6 +2,7 @@ import { LocalStorage } from "@animatrix/shared/storage";
 import { dataDir } from "@animatrix/shared/env";
 import type { NarrationJob, SpeechJob } from "@animatrix/shared";
 import { keyringFromEnv } from "@animatrix/ai/secrets";
+import { ensureVoiceServer } from "@animatrix/tts/runtime";
 import { createPrismaClient } from "@animatrix/db";
 import { QUEUE_PREFIX, type LlmJobData, type TtsJobData } from "@animatrix/shared";
 import { Queue } from "bullmq";
@@ -110,6 +111,9 @@ const app = createApp({
     db,
     keyring,
     ttsUrl: env.TTS_URL,
+    dataDir: dataDir(env),
+    ownPython: process.env.PIPELINE_PYTHON,
+    ensureVoiceServer: () => ensureVoiceServer({ url: env.TTS_URL, dataDir: dataDir(env) }),
     enqueue: async (data) => {
       await ttsQueue.add(data.kind, data, {
         jobId: data.jobId,

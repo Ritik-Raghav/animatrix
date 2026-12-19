@@ -26,6 +26,8 @@ export interface TtsCredentialDeps {
   ttsUrl: string;
   createTtsAdapter?: TtsAdapterFactory;
   fetch?: typeof fetch;
+  /** Starts the local voice server when it isn't answering. */
+  ensureVoiceServer?: () => Promise<void>;
 }
 
 /** Builds the adapter for a stored voice credential, decrypting its key in memory only. */
@@ -37,7 +39,10 @@ export function ttsAdapterForCredential(
     throw new CredentialError("unknown_provider", `Unknown voice provider "${row.provider}".`);
   const entry = TTS_REGISTRY[row.provider];
   const options: TtsAdapterOptions = deps.fetch ? { fetch: deps.fetch } : {};
-  if (entry.kind === "local") options.baseUrl = row.baseUrl ?? deps.ttsUrl;
+  if (entry.kind === "local") {
+    options.baseUrl = row.baseUrl ?? deps.ttsUrl;
+    if (deps.ensureVoiceServer) options.ensureServer = deps.ensureVoiceServer;
+  }
   if (entry.auth === "apiKey") {
     if (!deps.keyring) throw new CredentialError("no_kek", NO_KEK_MESSAGE);
     if (!row.ciphertext || !row.iv || !row.authTag || !row.keyVersion)

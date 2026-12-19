@@ -46,6 +46,8 @@ import express, { Router, type Request } from "express";
 import { z } from "zod";
 import { HttpError } from "../../errors";
 import { resolveWorkspace } from "../ai/workspace";
+import { detectHardware, type Hardware } from "@animatrix/ai/hardware";
+import { localVoiceRouter } from "./local";
 
 /** Puts a job on the `tts` queue. BullMQ in production, a fake in tests. */
 export type EnqueueTtsJob = (data: TtsJobData) => Promise<void>;
@@ -59,6 +61,15 @@ export interface VoiceRouteDeps {
   createTtsAdapter?: TtsAdapterFactory;
   fetch?: typeof fetch;
   testTimeoutMs?: number;
+  /** The data folder: where an installed local voice lives (AI providers → Voice). */
+  dataDir?: string;
+  detectHardware?: () => Promise<Hardware>;
+  /** The creator's own voice environment (PIPELINE_PYTHON). */
+  ownPython?: string | undefined;
+  /** Starts the installed local voice server when it isn't answering. */
+  ensureVoiceServer?: () => Promise<void>;
+  localInstaller?: () => Promise<{ uv: string | null; python: string | null }>;
+  localFreeMb?: (path: string) => Promise<number | null>;
 }
 
 const uuid = z.uuid();
@@ -121,6 +132,21 @@ function setupOf(profile: Profile | null): VoiceSetup {
 export function voiceRouter(deps: VoiceRouteDeps): Router {
   const router = Router();
   const { db } = deps;
+
+  if (deps.dataDir && deps.mode === "full")
+    router.use(
+      localVoiceRouter({
+        db,
+        enqueue: deps.enqueue,
+        ttsUrl: deps.ttsUrl,
+        dataDir: deps.dataDir,
+        detectHardware: deps.detectHardware ?? (() => detectHardware()),
+        ownPython: deps.ownPython,
+        ...(deps.fetch ? { fetch: deps.fetch } : {}),
+        ...(deps.localInstaller ? { installer: deps.localInstaller } : {}),
+        ...(deps.localFreeMb ? { freeMb: deps.localFreeMb } : {}),
+      }),
+    );
 
   router.get("/voice/registry", (_req, res) => {
     res.set("Cache-Control", "no-store").json(publicTtsRegistry());

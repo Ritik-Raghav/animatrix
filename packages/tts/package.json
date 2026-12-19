@@ -6,7 +6,8 @@
   "description": "Voice (TTS) adapters, 48 kHz WAV conversion, pronunciation and voice profiles.",
   "exports": {
     ".": "./src/index.ts",
-    "./registry": "./src/registry.ts"
+    "./registry": "./src/registry.ts",
+    "./runtime": "./src/runtime.ts"
   },
   "scripts": {
     "lint": "eslint .",

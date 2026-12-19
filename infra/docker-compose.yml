@@ -2,7 +2,8 @@
 #   bun run infra:up   → Postgres and Redis only (for `bun run dev`)
 #   bun run stack:up   → everything, built from source, at http://localhost:8080
 # Host ports are non-default so they never clash with other local databases.
-# The TTS service and the renderer will run on the host for GPU access (milestones M4–M5).
+#   bun run stack:up:gpu → plus the local voice on an NVIDIA card (docker-compose.gpu.yml)
+# The renderer runs on the host for GPU access.
 # Object storage (S3-compatible) is added in M5. MinIO no longer publishes community images,
 # so the server is chosen then (candidates: RustFS, SeaweedFS, Garage).
 name: animatrix
@@ -61,7 +62,7 @@ services:
       # Ollama and LM Studio run on the host, not in a container.
       OLLAMA_URL: ${DOCKER_OLLAMA_URL:-http://host.docker.internal:11434}
       LMSTUDIO_URL: ${DOCKER_LMSTUDIO_URL:-http://host.docker.internal:1234}
-      # The Qwen3-TTS service (tts-studio) runs on the host; start it with TTS_HOST=0.0.0.0.
+      # The voice server: on the host (TTS_HOST=0.0.0.0), or the `voice` container in the GPU overlay.
       TTS_URL: ${DOCKER_TTS_URL:-http://host.docker.internal:8765}
       ANIMATRIX_DATA_DIR: /data
     extra_hosts: &host-gateway

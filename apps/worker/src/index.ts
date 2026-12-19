@@ -2,6 +2,7 @@ import { keyringFromEnv } from "@animatrix/ai/secrets";
 import { createPrismaClient } from "@animatrix/db";
 import { createLogger } from "@animatrix/shared/logger";
 import { loadConfig, pipelineConfig } from "./config";
+import { ensureVoiceServer } from "@animatrix/tts/runtime";
 import { startWorker } from "./runtime";
 import { APP_VERSION } from "./version";
 
@@ -40,6 +41,8 @@ const worker = await startWorker({
     keyring,
     ttsUrl: env.TTS_URL,
     ollamaUrl: env.OLLAMA_URL,
+    ensureVoiceServer: () =>
+      ensureVoiceServer({ url: env.TTS_URL, dataDir: pipelineConfig(env).dataDir }),
   },
 });
 

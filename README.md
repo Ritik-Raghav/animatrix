@@ -49,17 +49,19 @@ Or run everything from source in containers, at http://localhost:8080:
 bun run stack:up
 ```
 
+### Local voice
+
+AI providers → Voice → **Local voice** checks the graphics card and disk, then installs the local voice on request: a Python 3.12 environment (built with [uv](https://docs.astral.sh/uv/), PyTorch with CUDA and the Qwen packages, 7.6 GB), Qwen3-TTS 1.7B CustomVoice (4.3 GB) and Whisper large-v3 turbo for the take checks (1.6 GB), skipping anything already there. It needs an NVIDIA card with about 6 GB of graphics memory; on other computers it recommends a cloud voice. The environment lives in `.data/voice-runtime/`; the models go to the shared Hugging Face cache.
+
+The voice server (`services/voice-server/server.py`) starts by itself when the app or worker needs a voice and nothing answers at `TTS_URL`, loads the model for each job, and exits after 15 minutes idle. An existing setup is used as it is: with `PIPELINE_PYTHON` pointing at a Python that has the voice packages and the models in the cache, the panel shows the voice as ready and nothing downloads.
+
+In Docker, `bun run stack:up:gpu` adds a `voice` container running the same server and swaps the worker for one with the audio tools, both on the graphics card. It needs the NVIDIA driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) on the host. The images build the Python environment; the models go to a `models` volume when you press Install in the Local voice panel, which reads the card from the voice container.
+
 ### Local video-studio narration
 
 For the original Qwen batch workflow, set `PIPELINE_PYTHON` to the absolute path of TTS Studio’s Python interpreter and `ANIMATRIX_VOICE2` to the absolute path of your trusted `video-studio/tools/voice2.py`. Restart the worker. This path runs on the host with CUDA, FFmpeg, Qwen, Whisper and MMS installed. Each build gets its own video-studio directory.
 
-For previews on the same GPU, start TTS Studio from the Animatrix root with the following command when port 8765 is free. This setup expects the models in the local cache. Set `TTS_STUDIO_DIR` if the installation lives elsewhere.
-
-```bash
-HF_HUB_OFFLINE=1 ~/AI/tts-studio/.venv/bin/python services/pipeline-py/preview_server.py
-```
-
-The preview server loads Qwen on demand and releases the weights after each preview. The regular TTS Studio launcher holds Qwen in memory, which can leave too little room for the batch on a 6 GB GPU. Full narration can run without a preview server once the default voice is saved.
+Previews and Text to speech use the voice server, which starts on demand, loads Qwen only while it voices and takes turns with the batch through one lock, so both fit on a 6 GB GPU.
 
 ### Animation and sound
 
@@ -77,14 +79,15 @@ bun run --cwd apps/worker import:sounds ~/AI/video-studio
 
 ## Scripts
 
-| Command              | What it does                                                                       |
-| -------------------- | ---------------------------------------------------------------------------------- |
-| `bun run dev`        | Web, API and worker with hot reload                                                |
-| `bun run check`      | Format check, lint, typecheck and unit tests (what CI runs first)                  |
-| `bun run test:int`   | Integration tests against real Postgres and Redis (Testcontainers; needs Docker)   |
-| `bun run test:e2e`   | Playwright against a running app (`E2E_BASE_URL`, default `http://localhost:5173`) |
-| `bun run db:migrate` | Create and apply a migration after editing `packages/db/prisma/schema.prisma`      |
-| `bun run stack:up`   | Build and start the whole stack in Docker                                          |
+| Command                | What it does                                                                       |
+| ---------------------- | ---------------------------------------------------------------------------------- |
+| `bun run dev`          | Web, API and worker with hot reload                                                |
+| `bun run check`        | Format check, lint, typecheck and unit tests (what CI runs first)                  |
+| `bun run test:int`     | Integration tests against real Postgres and Redis (Testcontainers; needs Docker)   |
+| `bun run test:e2e`     | Playwright against a running app (`E2E_BASE_URL`, default `http://localhost:5173`) |
+| `bun run db:migrate`   | Create and apply a migration after editing `packages/db/prisma/schema.prisma`      |
+| `bun run stack:up`     | Build and start the whole stack in Docker                                          |
+| `bun run stack:up:gpu` | The stack plus the local voice on an NVIDIA card (`infra/docker-compose.gpu.yml`)  |
 
 ## Ports
 

@@ -1,3 +1,4 @@
+import { stubLocalVoice } from "./qa-stubs/local-voice";
 import { expect, test, type Page, type Route } from "@playwright/test";
 
 /*
@@ -683,6 +684,7 @@ test("F05-T06: preview a voice and set it as the workspace default", async ({ pa
     return route.fulfill({ contentType: "audio/wav", body: silentWav() });
   });
 
+  await stubLocalVoice(page, "ready");
   await page.goto("/providers?tab=voice");
   const tab = page.getByRole("tab", { name: /Voice/ });
   await expect(tab).toContainText("Not connected");

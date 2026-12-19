@@ -1,5 +1,6 @@
 import {
   jobViewSchema,
+  localVoiceViewSchema,
   ttsProviderViewSchema,
   ttsRegistrySchema,
   ttsTestResultSchema,
@@ -23,7 +24,35 @@ export const voiceKeys = {
   providers: ["voice", "providers"] as const,
   setup: ["voice", "setup"] as const,
   voices: (providerId: string) => ["voice", "voices", providerId] as const,
+  local: ["voice", "local"] as const,
 };
+
+/** The local voice on this computer; polled while it installs. */
+export const localVoiceQuery = queryOptions({
+  queryKey: voiceKeys.local,
+  queryFn: ({ signal }) => apiGet(`${W}/voice/local`, localVoiceViewSchema, { signal }),
+  refetchInterval: (query) => {
+    const state = query.state.data?.job?.state;
+    return state === "queued" || state === "running" ? 2_000 : false;
+  },
+});
+
+function useLocalVoiceAction(method: "POST" | "DELETE", path: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => apiSend(method, `${W}/voice/local${path}`, localVoiceViewSchema),
+    onSuccess: (view) => {
+      client.setQueryData(voiceKeys.local, view);
+      return Promise.all([
+        client.invalidateQueries({ queryKey: voiceKeys.providers }),
+        client.invalidateQueries({ queryKey: ["jobs"] }),
+      ]);
+    },
+  });
+}
+export const useInstallLocalVoice = () => useLocalVoiceAction("POST", "/install");
+export const useCancelLocalVoice = () => useLocalVoiceAction("POST", "/cancel");
+export const useRemoveLocalVoice = () => useLocalVoiceAction("DELETE", "");
 
 export const ttsRegistryQuery = queryOptions({
   queryKey: voiceKeys.registry,

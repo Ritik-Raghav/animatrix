@@ -133,6 +133,40 @@ describe("F05-T03: the local TTS service is down", () => {
     expect(START_TTS_HINT).toMatch(/^Start TTS service/);
   });
 
+  it("starts the installed voice server once, then asks again", async () => {
+    let up = false,
+      starts = 0;
+    const adapter = createTtsAdapter("qwenLocal", {
+      baseUrl: "http://127.0.0.1:9",
+      fetch: (input) => {
+        if (!up) return Promise.reject(new TypeError("fetch failed"));
+        return Promise.resolve(
+          (input instanceof Request ? input.url : input.toString()).endsWith("/api/status")
+            ? Response.json({ state: "ready" })
+            : Response.json({ voices: [{ id: "aiden", name: "Aiden" }] }),
+        );
+      },
+      ensureServer: () => {
+        starts++;
+        up = true;
+        return Promise.resolve();
+      },
+    });
+    await expect(adapter.testConnection()).resolves.toMatchObject({ voices: 1 });
+    expect(starts).toBe(1);
+    // A server that won't start: one attempt, then the usual error.
+    const down = createTtsAdapter("qwenLocal", {
+      baseUrl: "http://127.0.0.1:9",
+      fetch: () => Promise.reject(new TypeError("fetch failed")),
+      ensureServer: () => {
+        starts++;
+        return Promise.resolve();
+      },
+    });
+    await expect(down.testConnection()).rejects.toThrow(/isn't running/);
+    expect(starts).toBe(2);
+  });
+
   it("reports a model that is still loading", async () => {
     const adapter = createTtsAdapter("qwenLocal", {
       fetch: () => Promise.resolve(Response.json({ state: "loading" })),

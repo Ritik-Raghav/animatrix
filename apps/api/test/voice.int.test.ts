@@ -208,6 +208,7 @@ describe("voice API against real Postgres (F05)", () => {
     const queued = await request(app).post(`${W}/voice/previews`).send(body).expect(202);
     expect(enqueued).toHaveLength(1);
     const job = enqueued[0]!;
+    if (job.kind !== "voice_preview") throw new Error("Expected a voice preview job");
     expect(job).toMatchObject({ kind: "voice_preview", jobId: queued.body.jobId, input: body });
     expect(job.text).toMatch(/^Every second, the Sunn turns/);
 

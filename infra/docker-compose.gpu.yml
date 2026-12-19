@@ -1,0 +1,45 @@
+# The local voice in Docker, on an NVIDIA graphics card. An overlay on docker-compose.yml:
+#   bun run stack:up:gpu
+# Needs the NVIDIA driver and the NVIDIA Container Toolkit on the host
+# (docs.nvidia.com/datacenter/cloud-native/container-toolkit). The voice server runs in its own
+# container; the worker gains the audio tools (voice checks, alignment, mixing) on the same
+# card. Models go in the `models` volume: install them from AI providers → Voice → Local voice.
+
+services:
+  voice:
+    build:
+      context: ..
+      dockerfile: infra/docker/node.Dockerfile
+      target: voice
+    gpus: all
+    environment:
+      TTS_MODEL: ${TTS_MODEL:-Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice}
+      # Load from the volume only; the worker's install downloads (with the hub turned back on).
+      HF_HUB_OFFLINE: "1"
+    volumes: [models:/models]
+    restart: unless-stopped
+
+  api:
+    environment:
+      TTS_URL: http://voice:8765
+      # The API reads the shared model cache to tell what's installed.
+      HF_HOME: /models
+    volumes: [appdata:/data, models:/models:ro]
+    depends_on:
+      voice: { condition: service_started }
+
+  worker:
+    build:
+      context: ..
+      dockerfile: infra/docker/node.Dockerfile
+      target: worker-gpu
+    gpus: all
+    environment:
+      TTS_URL: http://voice:8765
+      HF_HOME: /models
+    volumes: [appdata:/data, models:/models]
+    depends_on:
+      voice: { condition: service_started }
+
+volumes:
+  models:

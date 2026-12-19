@@ -31,6 +31,8 @@ export interface TtsAdapterOptions {
   apiKey?: string;
   baseUrl?: string;
   fetch?: typeof fetch;
+  /** Local voice: start the voice server when it isn't answering (runtime.ts). */
+  ensureServer?: () => Promise<void>;
 }
 
 export type TtsAdapterFactory = (

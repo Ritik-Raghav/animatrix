@@ -4,6 +4,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ttsProvidersQuery, ttsRegistryQuery, voiceSetupQuery } from "../voice-api";
 import { Notice } from "./notice";
 import { DefaultVoice } from "./voice-default";
+import { LocalVoice } from "./local-voice";
 import { Pronunciations, VoiceProfileSection } from "./voice-dictionary";
 import { VoiceProviders } from "./voice-providers";
 
@@ -45,6 +46,7 @@ export function VoiceTab() {
   return (
     <div className="grid gap-14">
       <VoiceProviders registry={registry.data} providers={providers.data.providers} />
+      <LocalVoice />
       <DefaultVoice
         // Start fresh when the saved voice or the connections change.
         key={`${setup.data.voice?.providerId}:${setup.data.voice?.voiceId}:${providers.data.providers.map((p) => p.id).join()}`}

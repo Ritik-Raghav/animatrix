@@ -4,6 +4,7 @@ import type { Publish } from "../events";
 import { narrationJobSchema, speechJobSchema } from "@animatrix/shared";
 import { runNarration } from "./narration";
 import { runSpeech } from "./speech";
+import { runVoiceSetup } from "./voice-setup";
 import { CredentialError, isAiError, ProviderUnavailable, unloadOllamaModels } from "@animatrix/ai";
 import { SecretError, type Keyring } from "@animatrix/ai/secrets";
 import type { Database } from "@animatrix/db";
@@ -33,6 +34,8 @@ export interface TtsProcessorDeps {
   redis: Redis;
   createTtsAdapter?: TtsAdapterFactory;
   fetch?: typeof fetch;
+  /** Starts the installed local voice server when it isn't answering. */
+  ensureVoiceServer?: () => Promise<void>;
 }
 
 class JobFailure extends Error {
@@ -130,7 +133,10 @@ export const createTtsProcessor =
       return runNarration(deps, narration.data, signal ?? new AbortController().signal);
     const speech = speechJobSchema.safeParse(job.data);
     if (speech.success) return runSpeech(deps, speech.data, signal ?? new AbortController().signal);
-    const data = ttsJobDataSchema.parse(job.data);
+    const parsed = ttsJobDataSchema.parse(job.data);
+    if (parsed.kind === "voice_setup")
+      return runVoiceSetup(deps, parsed, signal ?? new AbortController().signal);
+    const data = parsed;
     const { db } = deps;
     await db.job.update({
       where: { id: data.jobId },

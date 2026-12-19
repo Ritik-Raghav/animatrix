@@ -1,0 +1,14 @@
+# The local voice and the audio tools share this environment (services/pipeline-py).
+# Versions are the ones the studio's own voice setup runs.
+qwen-tts==0.1.1
+transformers==4.57.3
+accelerate==1.12.0
+huggingface_hub==0.36.2
+librosa==1.0.1
+soundfile==0.14.0
+scipy==1.18.1
+numpy==2.5.4
+fastapi==0.165.0
+uvicorn==0.54.0
+pydantic==2.14.4
+tqdm
