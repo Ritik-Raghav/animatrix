@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   catalogueModel,
+  deleteOllamaModel,
   CATALOGUE_CHECKED,
   classTiers,
   libraryUrl,
@@ -11,11 +12,14 @@ import {
 import { fitFor, memoryNeedGb, type Hardware } from "@animatrix/ai/hardware";
 import type { ModelCapability, Prisma } from "@animatrix/db";
 import {
+  deleteLocalModelQuerySchema,
   localJobProgressSchema,
   putHardwareBodySchema,
   startCheckBodySchema,
   startDownloadBodySchema,
+  type AiStage,
   type CapabilityView,
+  type DeletedLocalModel,
   type HardwareView,
   type JobView,
   type LocalJobProgress,
@@ -261,6 +265,43 @@ export function localSetupRouter(
     }
     const jobId = await startJob("pull_model", workspaceId, model, "ollama", req.requestId);
     res.status(202).json({ jobId });
+  });
+
+  // Deletes a model Ollama downloaded, freeing its disk space. Steps that use it lose it (they
+  // move to their next fallback) only once the creator has confirmed, with `release=1`.
+  router.delete("/workspaces/:workspaceId/local/models", async (req, res) => {
+    const workspaceId = workspaceOf(req);
+    const { model, release } = deleteLocalModelQuerySchema.parse(req.query);
+    const busy = (await activeJobs()).find(
+      (j) => j.progress.provider === "ollama" && j.progress.model === model,
+    );
+    if (busy)
+      throw HttpError.conflict(
+        busy.kind === "pull_model"
+          ? `${model} is still downloading. Cancel the download first.`
+          : `${model} is being checked. Wait for the check or cancel it first.`,
+      );
+    const using = await db.stageModelSetting.findMany({
+      where: { workspaceId, model, providerCredential: { provider: "ollama" } },
+      select: { id: true, stage: true },
+    });
+    const stages = [...new Set(using.map((u) => u.stage as AiStage))];
+    if (stages.length && !release)
+      throw HttpError.conflict(
+        `${stages.join(", ")} ${stages.length === 1 ? "uses" : "use"} ${model}. Confirm to remove it from ${stages.length === 1 ? "that step" : "those steps"} too.`,
+      );
+    const freedBytes = await deleteOllamaModel({
+      baseUrl: deps.localUrls.ollama,
+      model,
+      ...(deps.fetch ? { fetch: deps.fetch } : {}),
+    });
+    await db.$transaction([
+      db.stageModelSetting.deleteMany({ where: { id: { in: using.map((u) => u.id) } } }),
+      // Its check results describe a model that isn't here any more.
+      db.modelCapability.deleteMany({ where: { provider: "ollama", model } }),
+    ]);
+    const reply: DeletedLocalModel = { freedBytes, released: stages };
+    res.json(reply);
   });
 
   router.post("/workspaces/:workspaceId/local/checks", async (req, res) => {

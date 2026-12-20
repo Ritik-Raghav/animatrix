@@ -1,4 +1,5 @@
 import {
+  deletedLocalModelSchema,
   cliStatusSchema,
   connectionResultSchema,
   hardwareViewSchema,
@@ -193,5 +194,24 @@ export function useCancelJob() {
   return useMutation({
     mutationFn: (id: string) => apiSend("POST", `/api/v1/jobs/${id}/cancel`, jobViewSchema),
     onSuccess: () => client.invalidateQueries({ queryKey: setupKey }),
+  });
+}
+
+/** Deletes a downloaded Ollama model; `release` also removes it from the steps that use it. */
+export function useDeleteLocalModel() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ model, release }: { model: string; release: boolean }) =>
+      apiSend(
+        "DELETE",
+        `${W}/local/models?${new URLSearchParams({ model, ...(release ? { release: "1" } : {}) }).toString()}`,
+        deletedLocalModelSchema,
+      ),
+    onSuccess: () =>
+      Promise.all(
+        [keys.local, setupKey, keys.stages].map((queryKey) =>
+          client.invalidateQueries({ queryKey }),
+        ),
+      ),
   });
 }

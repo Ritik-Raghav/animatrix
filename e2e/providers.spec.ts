@@ -713,3 +713,63 @@ test("F05-T06: preview a voice and set it as the workspace default", async ({ pa
   expect(voice).toMatchObject({ providerId: PROVIDER, voiceId: "ryan", voiceName: "Ryan" });
   await expect(voices.getByRole("button", { name: /^Ryan/ }).getByText("Default")).toBeVisible();
 });
+
+test("Delete a downloaded Ollama model; the steps that use it are named first", async ({
+  page,
+}) => {
+  const ollamaId = "0190aaaa-0000-7000-8000-000000000009";
+  const state = fresh();
+  state.providers.push({ id: ollamaId, provider: "ollama", label: "Ollama", keyHint: null, baseUrl: null, status: "connected", statusDetail: null, lastTestedAt: NOW, createdAt: NOW }); // prettier-ignore
+  state.stages = {
+    script: [{ providerId: ollamaId, provider: "ollama", model: granite }],
+    pitches: [
+      { providerId: ollamaId, provider: "ollama", model: granite },
+      { providerId: ollamaId, provider: "ollama", model: "gpt-oss:20b" },
+    ],
+  };
+  await stubApi(page, state);
+  let installed = [granite];
+  let deleted = "";
+  await page.route(localPath, (route) =>
+    route.fulfill({
+      json: {
+        runtimes: [
+          { provider: "ollama", reachable: true, baseUrl: "http://localhost:11434", models: installed.map((id) => ({ id, tiers: RECOMMENDED, sizeBytes: 2.2e9 })) }, // prettier-ignore
+          { provider: "lmstudio", reachable: false, baseUrl: "http://localhost:1234", models: [] },
+        ],
+      },
+    }),
+  );
+  await page.route(localPath + "/setup", (route) =>
+    route.fulfill({
+      json: {
+        hardware: { source: "none", gpu: null, ramMb: 16384, freeDiskMb: 16000 },
+        ollama: { reachable: true, baseUrl: "http://localhost:11434" },
+        catalogueChecked: NOW,
+        models: [],
+        capabilities: [],
+        checks: [],
+      },
+    }),
+  );
+  await page.route(localPath + "/models?*", (route) => {
+    deleted = route.request().url();
+    installed = [];
+    return route.fulfill({ json: { freedBytes: 2.2e9, released: ["script", "pitches"] } });
+  });
+  await page.goto("/providers?tab=computer");
+
+  await page.getByRole("button", { name: `More for ${granite}` }).click();
+  await page.getByRole("menuitem", { name: "Delete from this computer" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText(`Delete ${granite}?`);
+  await expect(dialog).toContainText("freeing about 2.2 GB");
+  await expect(dialog).toContainText("Script is left without a model");
+  await expect(dialog).toContainText("Pitches moves to its next fallback");
+  await dialog.getByRole("button", { name: "Delete permanently" }).click();
+  await expect(page.getByText(`${granite} deleted`)).toBeVisible();
+  await expect(page.getByText("Freed 2.2 GB on this computer. Removed from Script, Pitches.")).toBeVisible(); // prettier-ignore
+  expect(deleted).toContain(`model=${encodeURIComponent(granite)}`);
+  expect(deleted).toContain("release=1");
+  await expect(page.getByRole("button", { name: `More for ${granite}` })).toHaveCount(0);
+});

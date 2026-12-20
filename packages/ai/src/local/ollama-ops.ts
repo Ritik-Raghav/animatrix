@@ -122,3 +122,56 @@ export async function unloadOllamaModels(options: { baseUrl: string; fetch?: typ
   );
   return loaded;
 }
+
+/**
+ * Deletes a downloaded model from Ollama (DELETE /api/delete), unloading it from the GPU first.
+ * Returns the bytes it took on disk, as Ollama listed them, or 0 when it wasn't installed.
+ * Layers another model shares stay on disk, so the space freed can be a little less.
+ */
+export async function deleteOllamaModel(options: {
+  baseUrl: string;
+  model: string;
+  fetch?: typeof fetch;
+}): Promise<number> {
+  const origin = options.baseUrl.replace(/\/+$/, "");
+  const fetcher = options.fetch ?? fetch;
+  let size: number;
+  try {
+    const res = await fetcher(`${origin}/api/tags`, { signal: AbortSignal.timeout(5_000) });
+    const body = (await res.json()) as { models?: { model?: string; name?: string; size?: number }[] }; // prettier-ignore
+    const found = (body.models ?? []).find((m) => (m.model ?? m.name) === options.model);
+    if (!found) return 0;
+    size = found.size ?? 0;
+  } catch {
+    throw unreachable(origin);
+  }
+  await fetcher(`${origin}/api/generate`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: options.model, keep_alive: 0 }),
+    signal: AbortSignal.timeout(10_000),
+  }).catch(() => undefined);
+  let res: Response;
+  try {
+    res = await fetcher(`${origin}/api/delete`, {
+      method: "DELETE",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model: options.model }),
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch {
+    throw unreachable(origin);
+  }
+  if (res.status === 404) return 0;
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    let message = text || `Ollama returned ${res.status}.`;
+    try {
+      message = (JSON.parse(text) as { error?: string }).error ?? message;
+    } catch {
+      // keep the raw text
+    }
+    throw errorFromStatus(res.status, message, "ollama");
+  }
+  return size;
+}

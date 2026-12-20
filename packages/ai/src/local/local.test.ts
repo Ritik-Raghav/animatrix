@@ -14,7 +14,13 @@ import {
   parseRocmSmi,
   type Run,
 } from "./hardware";
-import { PullError, pullOllamaModel, unloadOllamaModels, type PullProgress } from "./ollama-ops";
+import {
+  deleteOllamaModel,
+  PullError,
+  pullOllamaModel,
+  unloadOllamaModels,
+  type PullProgress,
+} from "./ollama-ops";
 import { SchemaError } from "../errors";
 
 describe("hardware detection", () => {
@@ -310,5 +316,38 @@ describe("capability check (F04-T09)", () => {
     );
     const result = await checkModel(createAdapter("ollama", { fetch }), "granite4.2:3b");
     expect(result).toMatchObject({ jsonPasses: 3, contextOk: false, verdict: "weak" });
+  });
+});
+
+describe("deleting an Ollama model", () => {
+  /** A stand-in Ollama with one model, recording the calls it gets. */
+  function ollama(installed: string[]) {
+    const calls: string[] = [];
+    const fetcher = ((input: string | URL | Request, init?: RequestInit) => {
+      const path = new URL(input instanceof Request ? input.url : input.toString()).pathname;
+      calls.push(`${init?.method ?? "GET"} ${path} ${typeof init?.body === "string" ? init.body : ""}`.trim()); // prettier-ignore
+      if (path === "/api/tags")
+        return Promise.resolve(Response.json({ models: installed.map((name) => ({ name, size: 4.7e9 })) })); // prettier-ignore
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    }) as typeof globalThis.fetch;
+    return { fetch: fetcher, calls };
+  }
+
+  it("unloads it, deletes it and returns what it took on disk", async () => {
+    const { fetch, calls } = ollama(["qwen3:8b"]);
+    await expect(deleteOllamaModel({ baseUrl: "http://x/", model: "qwen3:8b", fetch })).resolves.toBe(4.7e9); // prettier-ignore
+    expect(calls).toEqual([
+      "GET /api/tags",
+      'POST /api/generate {"model":"qwen3:8b","keep_alive":0}',
+      'DELETE /api/delete {"model":"qwen3:8b"}',
+    ]);
+  });
+
+  it("does nothing for a model that isn't installed, and explains when Ollama is down", async () => {
+    const { fetch, calls } = ollama(["qwen3:8b"]);
+    await expect(deleteOllamaModel({ baseUrl: "http://x", model: "gone:1b", fetch })).resolves.toBe(0); // prettier-ignore
+    expect(calls).toEqual(["GET /api/tags"]);
+    const down = fakeFetch({ error: new TypeError("fetch failed") });
+    await expect(deleteOllamaModel({ baseUrl: "http://x", model: "a:1b", fetch: down.fetch })).rejects.toThrow(/isn't running/); // prettier-ignore
   });
 });

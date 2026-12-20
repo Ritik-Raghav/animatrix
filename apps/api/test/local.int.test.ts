@@ -174,6 +174,41 @@ describe("local model setup API against real Postgres (F04, M2b)", () => {
     });
   });
 
+  it("deletes a downloaded model, and only with consent from the steps that use it", async () => {
+    const server = app({ installed: ["granite4.2:3b"] });
+    const workspaceId = (await db.workspace.findFirstOrThrow()).id;
+    const account = await db.providerCredential.create({
+      data: { workspaceId, kind: "llm", provider: "ollama", label: "Ollama" },
+    });
+    for (const [stage, order] of [
+      ["script", 0],
+      ["pitches", 1],
+    ] as const)
+      await db.stageModelSetting.create({
+        data: { workspaceId, stage, providerCredentialId: account.id, model: "granite4.2:3b", fallbackOrder: order }, // prettier-ignore
+      });
+    await db.modelCapability.create({
+      data: { provider: "ollama", model: "granite4.2:3b", jsonOk: true, jsonPasses: 3, jsonTries: 3, contextOk: true, tier: "supported" }, // prettier-ignore
+    });
+    const del = (model: string, release = false) =>
+      request(server).delete(`${W}/local/models?${new URLSearchParams({ model, ...(release ? { release: "1" } : {}) }).toString()}`); // prettier-ignore
+
+    const asked = await del("granite4.2:3b").expect(409);
+    expect(asked.body.detail).toMatch(/script, pitches use granite4.2:3b/);
+    expect(await db.stageModelSetting.count()).toBe(2);
+
+    const done = await del("granite4.2:3b", true).expect(200);
+    expect(done.body).toEqual({ freedBytes: 2.2e9, released: ["script", "pitches"] });
+    expect(await db.stageModelSetting.count()).toBe(0);
+    expect(await db.modelCapability.count()).toBe(0);
+    await db.providerCredential.delete({ where: { id: account.id } });
+
+    // Not while it downloads.
+    await request(server).post(`${W}/local/downloads`).send({ model: "granite4.2:8b" }).expect(202);
+    expect((await del("granite4.2:8b").expect(409)).body.detail).toMatch(/still downloading/);
+    await request(server).delete(`${W}/local/models`).expect(422);
+  });
+
   it("explains that Ollama must be running to download", async () => {
     const res = await request(app({ installed: null }))
       .post(`${W}/local/downloads`)

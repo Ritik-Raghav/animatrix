@@ -367,6 +367,18 @@ export const localSetupSchema = z.object({
 export type LocalSetup = z.infer<typeof localSetupSchema>;
 
 export const startDownloadBodySchema = z.object({ model: z.string().trim().min(1).max(200) });
+/** Deleting a downloaded Ollama model. `release` confirms removing it from the steps that use it. */
+export const deleteLocalModelQuerySchema = z.object({
+  model: z.string().trim().min(1).max(200),
+  release: z.enum(["1"]).optional(),
+});
+export const deletedLocalModelSchema = z.object({
+  /** What Ollama listed the model at; shared layers can make the real saving a little less. */
+  freedBytes: z.number().int().nonnegative(),
+  /** Steps it was removed from. */
+  released: z.array(z.enum(AI_STAGES)),
+});
+export type DeletedLocalModel = z.infer<typeof deletedLocalModelSchema>;
 export const startCheckBodySchema = z.object({
   provider: z.enum(LOCAL_PROVIDERS),
   model: z.string().trim().min(1).max(200),

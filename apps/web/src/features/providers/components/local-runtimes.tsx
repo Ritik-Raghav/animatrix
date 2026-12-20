@@ -1,8 +1,11 @@
 import type { LocalRuntime, LocalSetup, ProviderView, Registry } from "@animatrix/shared";
-import { ExternalLink, RotateCw } from "lucide-react";
+import { ExternalLink, MoreHorizontal, RotateCw } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { useCancelJob, useStartCheck } from "../api";
 import { Button } from "@/components/ui/button";
+import { Menu, MenuContent, MenuItem, MenuTrigger } from "@/components/ui/menu";
+import { DeleteLocalModel } from "./delete-local-model";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/cn";
 import { fitSentence, formatBytes, formatParams } from "../format";
@@ -153,7 +156,7 @@ export function LocalRuntimes({
                           <th scope="col" className="w-16 text-right sm:w-24">
                             Speed
                           </th>
-                          <th scope="col" className="w-24 text-right sm:w-32">
+                          <th scope="col" className="w-32 text-right sm:w-44">
                             <span className="sr-only">Action</span>
                           </th>
                         </tr>
@@ -212,6 +215,7 @@ function InstalledModel({
     (provider === "ollama" && setup?.models.find((m) => m.id === model.id)?.job) ||
     setup?.checks.find((j) => j.provider === provider && j.progress.model === model.id);
   const label = capability ? "Run again" : "Check";
+  const [deleting, setDeleting] = useState(false);
   return (
     <>
       <tr className="border-t border-rule">
@@ -237,25 +241,46 @@ function InstalledModel({
           )}
         </td>
         <td className="text-right sm:pr-3">
-          {setup && !job && (
-            <Button
-              size="sm"
-              className="pointer-coarse:h-11"
-              aria-label={`${label} ${model.id} on ${provider === "ollama" ? "Ollama" : "LM Studio"}`}
-              loading={check.isPending}
-              onClick={() =>
-                check.mutate(
-                  { provider, model: model.id },
-                  {
-                    onError: (err) =>
-                      toast.error("The check didn't start", { description: err.message }),
-                  },
-                )
-              }
-            >
-              {label}
-            </Button>
-          )}
+          <div className="flex items-center justify-end gap-1">
+            {setup && !job && (
+              <Button
+                size="sm"
+                className="pointer-coarse:h-11"
+                aria-label={`${label} ${model.id} on ${provider === "ollama" ? "Ollama" : "LM Studio"}`}
+                loading={check.isPending}
+                onClick={() =>
+                  check.mutate(
+                    { provider, model: model.id },
+                    {
+                      onError: (err) =>
+                        toast.error("The check didn't start", { description: err.message }),
+                    },
+                  )
+                }
+              >
+                {label}
+              </Button>
+            )}
+            {provider === "ollama" && !job && (
+              <Menu>
+                <MenuTrigger asChild>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={`More for ${model.id}`}
+                    className="pointer-coarse:size-11"
+                  >
+                    <MoreHorizontal aria-hidden />
+                  </Button>
+                </MenuTrigger>
+                <MenuContent align="end">
+                  <MenuItem className="text-red" onSelect={() => setDeleting(true)}>
+                    Delete from this computer
+                  </MenuItem>
+                </MenuContent>
+              </Menu>
+            )}
+          </div>
         </td>
       </tr>
       <tr className="sm:hidden">
@@ -263,6 +288,17 @@ function InstalledModel({
           {fitSentence(model.tiers)}
         </td>
       </tr>
+      {deleting && (
+        <tr hidden>
+          <td>
+            <DeleteLocalModel
+              model={model.id}
+              sizeBytes={model.sizeBytes}
+              onClose={() => setDeleting(false)}
+            />
+          </td>
+        </tr>
+      )}
       {(job || capability) && (
         <tr>
           <td colSpan={4} className="px-2 pb-3 sm:px-3">
