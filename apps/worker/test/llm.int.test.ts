@@ -162,7 +162,7 @@ describe("the llm queue against real Postgres and Redis (F04-T07, F04-T20)", () 
         input: {
           topic: "Why is the sky dark at night?",
           format: "explainer",
-          ...(home ? { count: 3 as const, template: "diagram" as const } : {}),
+          ...(home ? { count: 3 as const } : {}),
         },
       },
       { jobId, attempts: 1 },
@@ -270,7 +270,7 @@ describe("the llm queue against real Postgres and Redis (F04-T07, F04-T20)", () 
     expect(step.state).toBe("awaiting_review");
     expect(step.artefacts[0]?.currentVersion?.content).toMatchObject({ renderId, titleIndex: 0 });
   });
-  it("F08-T01: Home sends the topic, format and scene template and returns all three pitches", async () => {
+  it("F08-T01: Home sends the topic and format and returns all three pitches", async () => {
     const providerId = await connect("ollama");
     let prompt = "";
     behaviour.ollama = (model, text) => {
@@ -285,7 +285,6 @@ describe("the llm queue against real Postgres and Redis (F04-T07, F04-T20)", () 
     const { row } = await run([{ providerId, model: "test-local" }], true);
     expect(prompt).toContain("3 distinct pitches for a 10 to 14 minute landscape explainer");
     expect(prompt).toContain("Why is the sky dark at night?");
-    expect(prompt).toContain("diagram built one piece at a time");
     const result = samplePitchResultSchema.parse(row.result);
     expect(result.pitches).toHaveLength(3);
     expect(result.warnings).toEqual([]);

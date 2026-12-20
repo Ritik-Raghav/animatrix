@@ -88,28 +88,6 @@ test("F28-T02: open a frame, review a sample decision and undo it from the previ
   await expect(page.getByRole("region", { name: "Waiting for you" })).toContainText("3 pending");
 });
 
-test("F28-T02: attach a scene template to the draft from the composer and remove it", async ({
-  page,
-}) => {
-  await page.goto("/");
-  const trigger = page.getByRole("button", { name: /^Scene template/ });
-  await expect(trigger).toHaveAccessibleName("Scene template: none");
-  await trigger.click();
-  const menu = page.getByRole("menu");
-  await expect(menu.getByRole("menuitemradio")).toHaveCount(7);
-  await menu.getByRole("menuitemradio", { name: /Globe dive/ }).click();
-  await expect(menu).toBeHidden();
-  await expect(trigger).toHaveAccessibleName("Scene template: Globe dive");
-  await expect(trigger).toBeFocused();
-  await trigger.press("Enter");
-  await expect(menu.getByRole("menuitemradio", { name: /Globe dive/ })).toHaveAttribute(
-    "aria-checked",
-    "true",
-  );
-  await menu.getByRole("menuitemradio", { name: "No template" }).click();
-  await expect(trigger).toHaveAccessibleName("Scene template: none");
-});
-
 test("F28-T02: Home dialogs stay centred through opening and closing and return focus", async ({
   page,
 }) => {
@@ -348,7 +326,6 @@ test("F08-T04: draft from a topic, compare the returned pitches and save a hook"
       topic,
       format: "short",
       count: 3,
-      template: "diagram",
     });
     return route.fulfill({ status: 202, json: { jobId } });
   });
@@ -385,8 +362,6 @@ test("F08-T04: draft from a topic, compare the returned pitches and save a hook"
   await input.fill(topic);
   await page.getByRole("button", { name: /^Format:/ }).click();
   await page.getByRole("menuitemradio", { name: /Short, under/ }).click();
-  await page.getByRole("button", { name: /^Scene template/ }).click();
-  await page.getByRole("menuitemradio", { name: /Diagram build/ }).click();
   await input.press("Control+Enter");
   const draft = page.getByRole("region", { name: "Pitch drafts" });
   await expect(draft.getByText(/Drafting/)).toBeVisible();

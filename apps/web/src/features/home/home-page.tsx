@@ -15,7 +15,7 @@ import { useStudioOverview } from "./use-studio";
 
 /**
  * Home is one column, read top to bottom: start a video, then what needs you, what's in
- * production and what's next. Managing the queue, activity and templates live elsewhere
+ * production and what's next. Managing the queue and activity live elsewhere
  * (DESIGN.md section 5).
  */
 export function HomePage() {
@@ -66,9 +66,6 @@ export function HomePage() {
             format={draft.format}
             setFormat={(format) => update({ format })}
             setMode={(mode) => update({ mode })}
-            template={draft.template}
-            templates={overview.data?.templates ?? []}
-            setTemplate={(template) => update({ template })}
             value={draft[draft.mode]}
             onChange={(text) => update({ [draft.mode]: text })}
             inputRef={composerRef}

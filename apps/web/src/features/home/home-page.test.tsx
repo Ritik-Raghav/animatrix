@@ -129,7 +129,6 @@ describe("Home sample interactions", () => {
         queue: [],
         checkpoints: [],
         activity: [],
-        templates: [],
       });
     renderHome();
     await userEvent.click(await screen.findByRole("button", { name: "Try again" }));

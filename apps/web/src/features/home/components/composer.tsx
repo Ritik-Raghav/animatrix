@@ -12,11 +12,11 @@ import { cn } from "@/lib/cn";
 import { scriptEstimate, SAMPLE_WORDS_PER_MINUTE } from "../format";
 import { isMac } from "@/lib/use-hotkey";
 import { splitScript } from "../format";
-import type { ComposerMode, VideoFormat, SceneTemplate } from "../types";
+import type { ComposerMode, VideoFormat } from "../types";
 import { useCreateProject } from "../../projects/project-api";
 import { useHomeDraft } from "../use-home-draft";
 import { useStudioChange, useStudioOverview } from "../use-studio";
-import { FormatMenu, TemplateMenu } from "./composer-options";
+import { FormatMenu } from "./composer-options";
 
 const MODES = [
   { value: "topic", label: "Topic" },
@@ -39,9 +39,6 @@ export function Composer({
   setMode,
   format,
   setFormat,
-  template,
-  templates,
-  setTemplate,
   onChange,
   inputRef,
 }: {
@@ -50,9 +47,6 @@ export function Composer({
   format: VideoFormat;
   setFormat: (value: VideoFormat) => void;
   setMode: (mode: ComposerMode) => void;
-  template: SceneTemplate | null;
-  templates: SceneTemplate[];
-  setTemplate: (value: SceneTemplate | null) => void;
   onChange: (value: string) => void;
   inputRef: RefObject<HTMLTextAreaElement | null>;
 }) {
@@ -116,7 +110,7 @@ export function Composer({
       setLines(splitScript(text));
       return;
     }
-    draft.submit({ topic: text, format, count: 3, ...(template ? { template: template.id } : {}) });
+    draft.submit({ topic: text, format, count: 3 });
   };
   return (
     <>
@@ -188,12 +182,6 @@ export function Composer({
             }}
           />
           <FormatMenu value={format} onChange={setFormat} disabled={draft.running} />
-          <TemplateMenu
-            templates={templates}
-            value={template}
-            onChange={setTemplate}
-            disabled={draft.running}
-          />
           <div className="ml-auto flex items-center gap-3 max-sm:w-full">
             {estimate && (
               <span className="text-right text-13 tabular-nums text-text-2 max-sm:mr-auto max-sm:text-left">

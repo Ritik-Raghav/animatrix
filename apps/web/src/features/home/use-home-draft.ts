@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import type { ComposerMode, VideoFormat, SceneTemplate, QueuedTopic } from "./types";
+import type { ComposerMode, VideoFormat, QueuedTopic } from "./types";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -14,7 +14,6 @@ interface HomeDraft {
   format: VideoFormat;
   topic: string;
   script: string;
-  template: SceneTemplate | null;
   /** The Topic queue item the topic came from, so a project started from it takes it. */
   topicId: string | null;
 }
@@ -24,7 +23,6 @@ const emptyDraft: HomeDraft = {
   format: "explainer",
   topic: "",
   script: "",
-  template: null,
   topicId: null,
 };
 

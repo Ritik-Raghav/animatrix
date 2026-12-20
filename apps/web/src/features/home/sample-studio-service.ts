@@ -3,7 +3,6 @@ import { z } from "zod";
 import { storage } from "@/lib/storage";
 import type { ActivityEvent, ProjectsPage, StudioOverview } from "./types";
 import type { StudioService } from "./studio-service";
-import { SCENE_TEMPLATES } from "./templates";
 
 /**
  * SAMPLE DATA. These are real videos and topics as of 4 December 2026, taken from
@@ -181,7 +180,6 @@ export const SAMPLE_OVERVIEW: StudioOverview = {
       kind: "rendered",
     },
   ],
-  templates: SCENE_TEMPLATES,
 };
 
 const key = "animatrix:sample-studio:v1";

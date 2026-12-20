@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from "react";
-import type { ArtworkId, SceneTemplate } from "../types";
+import type { ArtworkId } from "../types";
 
 /*
  * Illustrations for frames. Artwork is theme-independent (it always sits on the graphite stage),
@@ -8,7 +8,6 @@ import type { ArtworkId, SceneTemplate } from "../types";
  */
 
 const PENCIL = "#8fd2e8";
-const KEY = "#f66a6e";
 const SKY_TOP = "#0b1230";
 const SKY_BOTTOM = "#111b40";
 const CYAN = "#22d3ee";
@@ -312,103 +311,6 @@ function AtomsRough() {
   );
 }
 
-function ZoomRough() {
-  return (
-    <Rough>
-      {[120, 84, 58, 40, 27].map((s, i) => (
-        <rect
-          key={s}
-          x={160 - s / 2}
-          y={90 - s / 2}
-          width={s}
-          height={s}
-          transform={`rotate(${i * 5} 160 90)`}
-        />
-      ))}
-      <circle cx="160" cy="90" r="3" />
-    </Rough>
-  );
-}
-
-function CounterRough() {
-  return (
-    <>
-      <Rough>
-        <path d="M110 120h100" />
-        {[110, 135, 160, 185, 210].map((x) => (
-          <line key={x} x1={x} y1="120" x2={x} y2="128" />
-        ))}
-        <path d="M200 52l18-12M218 40l-8 1M218 40l-2 8" />
-      </Rough>
-      <text
-        x="160"
-        y="104"
-        textAnchor="middle"
-        fontSize="56"
-        fontWeight="600"
-        fill="none"
-        stroke={PENCIL}
-        strokeWidth="1.3"
-        fontFamily="Instrument Sans Variable, sans-serif"
-      >
-        38
-      </text>
-    </>
-  );
-}
-
-function GlobeRough() {
-  return (
-    <>
-      <Rough>
-        <circle cx="160" cy="92" r="50" />
-        <ellipse cx="160" cy="92" rx="22" ry="50" />
-        <path d="M110 92h100M118 66h84M118 118h84" />
-      </Rough>
-      <path
-        d="M186 64c0-9 14-9 14 0 0 7-7 14-7 14s-7-7-7-14z"
-        fill="none"
-        stroke={KEY}
-        strokeWidth="1.4"
-      />
-    </>
-  );
-}
-
-function WalkRough() {
-  return (
-    <Rough>
-      <circle cx="160" cy="44" r="11" />
-      <path d="M160 56l-3 44M157 70l-16 18M157 70l18 12M157 100l-14 32M157 100l20 30" />
-      <path d="M90 134h150M110 62h20M104 76h22M112 90h14" strokeDasharray="3 4" />
-    </Rough>
-  );
-}
-
-function CompareRough() {
-  return (
-    <Rough>
-      <rect x="104" y="96" width="40" height="44" />
-      <rect x="176" y="40" width="40" height="100" />
-      <path d="M90 140h140M152 40h16M160 40v56M152 96h16" />
-    </Rough>
-  );
-}
-
-function DiagramRough() {
-  return (
-    <>
-      <Rough>
-        <circle cx="96" cy="90" r="22" />
-        <circle cx="224" cy="54" r="18" />
-        <circle cx="224" cy="128" r="18" />
-        <path d="M120 82l80-22M200 60l-7-5M200 60l-6 6M120 98l82 26M202 124l-8 2M202 124l-4-7" />
-      </Rough>
-      <rect x="92" y="86" width="8" height="8" transform="rotate(45 96 90)" fill={KEY} />
-    </>
-  );
-}
-
 const ART: Record<ArtworkId, () => ReactNode> = {
   tunnel: TunnelArt,
   middle: MiddleArt,
@@ -421,15 +323,6 @@ const ART: Record<ArtworkId, () => ReactNode> = {
   draft: DraftRough,
 };
 
-const TEMPLATE_ART: Record<SceneTemplate["id"], () => ReactNode> = {
-  zoom: ZoomRough,
-  counter: CounterRough,
-  globe: GlobeRough,
-  walk: WalkRough,
-  compare: CompareRough,
-  diagram: DiagramRough,
-};
-
 export function ArtworkSvg({ artwork, label }: { artwork: ArtworkId; label?: string }) {
   const Art = ART[artwork];
   return (
@@ -440,15 +333,6 @@ export function ArtworkSvg({ artwork, label }: { artwork: ArtworkId; label?: str
       aria-label={label}
       aria-hidden={label ? undefined : true}
     >
-      <Art />
-    </svg>
-  );
-}
-
-export function TemplateSvg({ template }: { template: SceneTemplate["id"] }) {
-  const Art = TEMPLATE_ART[template];
-  return (
-    <svg viewBox={VIEW} className="block h-full w-full" aria-hidden>
       <Art />
     </svg>
   );

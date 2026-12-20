@@ -128,7 +128,7 @@ One family: **Instrument Sans** (OFL, self-hosted from `@fontsource-variable/ins
 - **4 px grid.** Use Tailwind's spacing scale (multiples of 4 px). Common steps: 4, 8, 12, 16, 24, 32, 48, 64.
 - **Shell:** sidebar 240 px expanded, 56 px collapsed; header 56 px.
 - **Pages** ("desk" pages): content max 1280 px, 12 columns, 24 px gutters, 32 px page padding (16 px on phones).
-- **Home and the topic queue** are a single 1024 px column, read top to bottom, with every section sharing one left edge. Home holds the composer and three short lists only: Waiting for you, In production and Up next (the first three topics). Sections are separated by space (56–64 px), each list starts with one hairline, and rows are one line on desktop. Anything that would add a fourth list belongs on its own screen: queue editing is on Topic queue, decision history is in each project preview, and scene templates are chosen from the composer.
+- **Home and the topic queue** are a single 1024 px column, read top to bottom, with every section sharing one left edge. Home holds the composer and three short lists only: Waiting for you, In production and Up next (the first three topics). Sections are separated by space (56–64 px), each list starts with one hairline, and rows are one line on desktop. Anything that would add a fourth list belongs on its own screen: queue editing is on Topic queue, and decision history is in each project preview.
 - **Editors** (timeline, storyboard): full bleed, resizable panels, no max width.
 - Group siblings with `gap`, not margins.
 

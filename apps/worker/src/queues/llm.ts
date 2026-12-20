@@ -25,7 +25,6 @@ import {
   pitchSetSchema,
   type JobError,
   type LlmProviderId,
-  type SamplePitchBody,
   type SamplePitchResult,
 } from "@animatrix/shared";
 import { UnrecoverableError, type Job } from "bullmq";
@@ -96,7 +95,6 @@ export async function generatePitches(
       topic: string;
       format: "explainer" | "short";
       count?: number | undefined;
-      template?: SamplePitchBody["template"];
     };
   },
   signal: AbortSignal,

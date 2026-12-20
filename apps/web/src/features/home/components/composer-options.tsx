@@ -1,5 +1,4 @@
-import { ChevronDown, LayoutTemplate, RectangleHorizontal, RectangleVertical } from "lucide-react";
-import { Frame } from "@/components/frame";
+import { ChevronDown, RectangleHorizontal, RectangleVertical } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Menu,
@@ -9,9 +8,7 @@ import {
   MenuRadioItem,
   MenuTrigger,
 } from "@/components/ui/menu";
-import { cn } from "@/lib/cn";
-import { TemplateSvg } from "../artwork/artwork";
-import type { SceneTemplate, VideoFormat } from "../types";
+import type { VideoFormat } from "../types";
 
 const FORMATS = [
   {
@@ -73,58 +70,6 @@ export function FormatMenu({
                   {label} <span className="font-normal text-text-2">{description}</span>
                 </span>
                 <span className="text-12 text-text-2">{detail}</span>
-              </span>
-            </MenuRadioItem>
-          ))}
-        </MenuRadioGroup>
-      </MenuContent>
-    </Menu>
-  );
-}
-
-/** Attach one scene template to the draft, or none. Each option shows the template as a rough. */
-export function TemplateMenu({
-  templates,
-  value,
-  onChange,
-  disabled,
-}: {
-  templates: SceneTemplate[];
-  value: SceneTemplate | null;
-  onChange: (value: SceneTemplate | null) => void;
-  disabled?: boolean;
-}) {
-  if (!templates.length && !value) return null;
-  return (
-    <Menu>
-      <MenuTrigger asChild disabled={disabled}>
-        <Button
-          variant="ghost"
-          className={cn(trigger, "min-w-0", value && "text-text")}
-          aria-label={value ? `Scene template: ${value.name}` : "Scene template: none"}
-          icon={<LayoutTemplate aria-hidden className={cn(value && "text-blue")} />}
-        >
-          <span className={cn("truncate", !value && "max-sm:sr-only")}>
-            {value ? value.name : "Template"}
-          </span>
-          <ChevronDown aria-hidden className="text-text-2" />
-        </Button>
-      </MenuTrigger>
-      <MenuContent className="w-80">
-        <MenuLabel>Scene template, used by the animation step</MenuLabel>
-        <MenuRadioGroup
-          value={value?.id ?? ""}
-          onValueChange={(id) => onChange(templates.find((t) => t.id === id) ?? null)}
-        >
-          <MenuRadioItem value="">No template</MenuRadioItem>
-          {templates.map((t) => (
-            <MenuRadioItem key={t.id} value={t.id} className="py-1.5">
-              <Frame className="w-16 shrink-0">
-                <TemplateSvg template={t.id} />
-              </Frame>
-              <span className="grid min-w-0 gap-0.5">
-                <span className="font-medium">{t.name}</span>
-                <span className="text-12 text-text-2">{t.description}</span>
               </span>
             </MenuRadioItem>
           ))}

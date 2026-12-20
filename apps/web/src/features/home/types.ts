@@ -54,12 +54,6 @@ export interface ActivityEvent {
   kind: "approved" | "locked" | "delivered" | "rendered";
 }
 
-export interface SceneTemplate {
-  id: "zoom" | "counter" | "globe" | "walk" | "compare" | "diagram";
-  name: string;
-  description: string;
-}
-
 export interface StudioOverview {
   /** True while this comes from sample data rather than the projects API. */
   isSample: boolean;
@@ -67,7 +61,6 @@ export interface StudioOverview {
   checkpoints: Checkpoint[];
   queue: QueuedTopic[];
   activity: ActivityEvent[];
-  templates: SceneTemplate[];
 }
 
 export type ComposerMode = "topic" | "script";

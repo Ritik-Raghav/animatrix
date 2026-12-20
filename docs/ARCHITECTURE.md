@@ -357,7 +357,7 @@ record UsageRecord (model actually used, tokens, cost)
 - **Demo mode** disables discovery, hardware checks and downloads, and stores no keys: the provider routes answer 404 there, except `GET /registry`.
 - **As built in M2a:** `packages/ai` holds the registry, the five adapters (official SDKs for Claude, OpenAI's Responses API and Gemini; plain HTTP for Ollama and LM Studio), the structured-output repair round, the fallback runner, prompts and AES-256-GCM sealing. Each sealed key is bound to its workspace and credential row as associated data. The worker's `llm` queue runs the sample pitch through the stage's chain and writes the result and a `UsageRecord`; the page polls `GET /jobs/:id` once a second until the SSE stream (F23) replaces it.
 
-Home and AI providers share the pitch job endpoint and the `usePitchJob` hook. The provider test defaults to one pitch. Home sends `count: 3` and an optional scene template identifier. The worker translates that identifier into a scene suggestion and checks the returned pitch count. The client keeps one job reference per screen in memory and polls by id. Rechecking status never submits another generation request.
+Home and AI providers share the pitch job endpoint and the `usePitchJob` hook. The provider test defaults to one pitch. Home sends `count: 3`. The worker checks the returned pitch count. The client keeps one job reference per screen in memory and polls by id. Rechecking status never submits another generation request.
 
 ### 7.4b Personal CLI accounts
 

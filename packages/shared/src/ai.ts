@@ -217,7 +217,6 @@ export type PutStageModelsBody = z.infer<typeof putStageModelsBodySchema>;
 
 export const samplePitchBodySchema = z.object({
   count: z.literal([1, 3]).optional(),
-  template: z.enum(["zoom", "counter", "globe", "walk", "compare", "diagram"]).optional(),
   topic: z.string().trim().min(3, "Describe the topic first.").max(500),
   format: z.enum(["explainer", "short"]).default("explainer"),
 });

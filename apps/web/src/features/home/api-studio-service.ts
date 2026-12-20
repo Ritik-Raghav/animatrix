@@ -14,7 +14,6 @@ import { apiGet, apiSend } from "@/lib/api";
 import { storage } from "@/lib/storage";
 import { browserQueue } from "./sample-studio-service";
 import type { StudioService } from "./studio-service";
-import { SCENE_TEMPLATES } from "./templates";
 import type { Checkpoint, ProjectSummary, ProjectsPage, StudioOverview } from "./types";
 
 const W = "/api/v1/workspaces/current";
@@ -95,7 +94,6 @@ export function toOverview(studio: Studio): StudioOverview {
       text: a.text,
       kind: a.kind,
     })),
-    templates: SCENE_TEMPLATES,
   };
 }
 
