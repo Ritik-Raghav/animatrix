@@ -5,7 +5,8 @@ import {
   type SpeechView,
 } from "@animatrix/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { useNotificationAlerts } from "@/features/notifications/use-notification-alerts";
 
 /**
  * Live updates over SSE (F23): every event from the server refreshes the queries it touches,
@@ -14,6 +15,11 @@ import { useEffect } from "react";
  */
 export function useLiveEvents() {
   const client = useQueryClient();
+  const onNotification = useNotificationAlerts();
+  const notify = useRef(onNotification);
+  useEffect(() => {
+    notify.current = onNotification;
+  });
   useEffect(() => {
     if (import.meta.env.MODE === "test" || typeof EventSource === "undefined") return;
     const source = new EventSource("/api/v1/workspaces/current/events");
@@ -28,6 +34,10 @@ export function useLiveEvents() {
       }
       const event = studioEventSchema.safeParse(data);
       if (!event.success) return;
+      if (event.data.type === "notification") {
+        if (event.data.notification) notify.current(event.data.notification);
+        return;
+      }
       const { projectId, clipId, speechId, step, state, progress, phase } = event.data;
       // A standalone speech: the same, for the Text to speech pages.
       if (speechId) {

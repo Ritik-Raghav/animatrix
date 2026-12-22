@@ -811,12 +811,15 @@ Review each batch on its preview: add comments pinned to a moment, then **Reques
 
 **Variations:** in-app (bell + toasts), email, browser push; per event type (checkpoint ready, job failed, render done); quiet hours.
 
+**Built (20 December): in-app and desktop alerts.** When a job ends, the worker stores a notification for the workspace: a step ready for review, the render finished, a standalone animation or speech ready, or a step, animation or speech failed (with the failure's message). Progress, starts and the creator's own actions never notify. Each is stored once per kind and job, so a repeated event adds nothing. The bell in the header lists the latest 30, newest first, with a mark for its kind (amber waiting for you, green done, the red key for a failure) and a blue dot while unread. Opening one marks it read and goes to the step's review, the animation or the speech; **Mark all read** clears the rest. A new one also pops up as a toast with **Review** or **Open**. **Settings › Notifications** chooses which kinds pop up, turns on desktop alerts (shown while Animatrix is open in a background tab) and sets quiet hours, which hold desktop alerts and send one summary when they end. Pop-ups in the app still show. These choices are kept in this browser. Email and push with the app closed need accounts and are still planned.
+
 **Tests**
 
 | ID      | Level | Test                                                                               |
 | ------- | ----- | ---------------------------------------------------------------------------------- |
 | F25-T01 | I     | Render done → one in-app notification and one email (if enabled), never duplicates |
 | F25-T02 | U     | Quiet hours delay email and push but not in-app                                    |
+| F25-T03 | E     | The bell lists the latest, opens one at its review and marks all read              |
 
 ---
 

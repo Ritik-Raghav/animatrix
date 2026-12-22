@@ -195,6 +195,7 @@ model Workspace {
   topicQueue          TopicQueueItem[]
   assets              Asset[]
   lessons             Lesson[]
+  notifications       Notification[]
 }
 
 model Membership {
@@ -524,16 +525,26 @@ model Comment {
   @@index([artefactVersionId])
 }
 
+/// Something that happened while the creator was elsewhere (F25): a step ready for review, a
+/// render done, a job failed. Workspace-wide until accounts arrive; `userId` is for later.
 model Notification {
-  id        String    @id @default(uuid(7)) @db.Uuid
-  userId    String    @db.Uuid
-  type      String
-  payload   Json      @default("{}")
-  readAt    DateTime?
-  createdAt DateTime  @default(now())
+  id          String    @id @default(uuid(7)) @db.Uuid
+  workspaceId String    @db.Uuid
+  userId      String?   @db.Uuid
+  /// `checkpoint`, `render`, `finished` or `failed` (NOTIFICATION_KINDS in @animatrix/shared).
+  type        String
+  /// What it says and where it leads (notificationPayloadSchema).
+  payload     Json      @default("{}")
+  /// One notification per event: the kind and the job, so a repeated event never doubles it.
+  dedupeKey   String?   @unique
+  readAt      DateTime?
+  createdAt   DateTime  @default(now())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([workspaceId, createdAt])
+  @@index([workspaceId, readAt])
   @@index([userId, readAt])
 }
 

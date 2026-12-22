@@ -7,6 +7,9 @@
  *   QA_STUBS=e2e/qa-stubs/voice.ts bun run qa:visual -- "/providers?tab=voice"
  *                                         (a module whose default export stubs API routes, so a
  *                                          populated state can be checked without real data)
+ *   QA_CLICK=Notifications bun run qa:visual -- /
+ *                                         (clicks the button with that accessible name first,
+ *                                          to check a popover or menu; screens get a suffix)
  *
  * Screenshots go to docs/design/qa/<screen>/<viewport>-<theme>.png. Look at them: passing the
  * checks doesn't mean the screen is good.
@@ -39,8 +42,10 @@ const stub: Stub | null = process.env.QA_STUBS
 const routes = process.argv.slice(2).filter((a) => a.startsWith("/"));
 if (routes.length === 0) routes.push("/");
 
+const click = process.env.QA_CLICK;
 const screenName = (route: string) =>
-  route === "/" ? "home" : route.replace(/^\//, "").replace(/\//g, "-");
+  (route === "/" ? "home" : route.replace(/^\//, "").replace(/\//g, "-")) +
+  (click ? `-${click.toLowerCase().replace(/\W+/g, "-")}` : "");
 
 async function settle(page: Page) {
   await page.evaluate(async () => {
@@ -97,6 +102,7 @@ for (const route of routes) {
 
       await stub?.(page);
       await page.goto(BASE + route, { waitUntil: "networkidle" });
+      if (click) await page.getByRole("button", { name: click }).first().click();
       await settle(page);
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - window.innerWidth,

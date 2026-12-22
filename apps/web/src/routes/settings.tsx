@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { RadioGroup } from "radix-ui";
 import { Page, PageHeader } from "@/components/page";
 import { Kbd } from "@/components/ui/kbd";
+import { NotificationSettings } from "@/features/notifications/notification-settings";
 import { cn } from "@/lib/cn";
 import { isMac } from "@/lib/use-hotkey";
 import { useTheme, type ThemePreference } from "@/providers/theme-context";
@@ -113,6 +114,8 @@ function SettingsPage() {
             ))}
           </RadioGroup.Root>
         </section>
+
+        <NotificationSettings />
 
         <section aria-labelledby="keys-h">
           <h2 id="keys-h" className="type-heading">

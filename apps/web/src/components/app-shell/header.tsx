@@ -1,7 +1,6 @@
-import { Bell, Search } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Search } from "lucide-react";
 import { Kbd } from "@/components/ui/kbd";
-import { Tooltip } from "@/components/ui/tooltip";
+import { NotificationBell } from "@/features/notifications/notification-bell";
 import { isMac } from "@/lib/use-hotkey";
 import { MobileNav } from "./mobile-nav";
 import { ThemeToggle } from "./theme-toggle";
@@ -27,15 +26,7 @@ export function Header({ onOpenPalette }: { onOpenPalette: () => void }) {
       </button>
       <div className="ml-auto flex items-center gap-0.5">
         <ThemeToggle />
-        <Tooltip content="Notifications arrive with milestone M8">
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Notifications (not available yet)"
-            aria-disabled="true"
-            icon={<Bell />}
-          />
-        </Tooltip>
+        <NotificationBell />
       </div>
     </header>
   );

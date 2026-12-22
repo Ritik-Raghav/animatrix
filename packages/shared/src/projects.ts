@@ -10,6 +10,7 @@ import { researchInputSchema, researchContentSchema } from "./research";
 import { z } from "zod";
 import { JOB_STATES, jobErrorSchema } from "./ai";
 import { pitchSchema } from "./artefacts";
+import { notificationViewSchema } from "./notifications";
 import { QUEUE_NAMES, STEP_KINDS, STEP_STATES } from "./pipeline";
 
 /*
@@ -262,7 +263,7 @@ export const jobPageSchema = z.object({
 
 /** One server-sent event. The web app turns each into a cache refresh. */
 export const studioEventSchema = z.object({
-  type: z.enum(["job", "step", "project", "queue", "clip", "speech"]),
+  type: z.enum(["job", "step", "project", "queue", "clip", "speech", "notification"]),
   projectId: z.uuid().optional(),
   clipId: z.uuid().optional(),
   speechId: z.uuid().optional(),
@@ -271,6 +272,8 @@ export const studioEventSchema = z.object({
   state: z.string().optional(),
   progress: z.number().int().optional(),
   phase: z.string().optional(),
+  /** The new notification, on a `notification` event (F25). */
+  notification: notificationViewSchema.optional(),
 });
 export type StudioEvent = z.infer<typeof studioEventSchema>;
 

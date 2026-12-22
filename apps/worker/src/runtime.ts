@@ -9,6 +9,7 @@ import { Redis } from "ioredis";
 import type { Logger } from "pino";
 import { redisPublisher } from "./events";
 import { startHeartbeat } from "./heartbeat";
+import { notifyingPublisher } from "./notifications";
 import { createLlmProcessor } from "./queues/llm";
 import { createSystemProcessor } from "./queues/system";
 import { createTtsProcessor, type TtsProcessorDeps } from "./queues/tts";
@@ -89,7 +90,9 @@ export async function startWorker({
         createLlmProcessor({
           ...llm,
           logger,
-          ...(commands ? { publish: redisPublisher(commands) } : {}),
+          ...(commands
+            ? { publish: notifyingPublisher(llm.db, redisPublisher(commands), logger) }
+            : {}),
         }),
         {
           connection,
@@ -108,7 +111,7 @@ export async function startWorker({
         createLlmProcessor({
           ...llm,
           logger,
-          publish: redisPublisher(commands),
+          publish: notifyingPublisher(llm.db, redisPublisher(commands), logger),
           renderRedis: commands,
         }),
         { connection, prefix: QUEUE_PREFIX, concurrency: 1 },
@@ -122,7 +125,12 @@ export async function startWorker({
       "tts",
       new Worker(
         "tts",
-        createTtsProcessor({ ...tts, publish: redisPublisher(commands), logger, redis: commands }),
+        createTtsProcessor({
+          ...tts,
+          publish: notifyingPublisher(tts.db, redisPublisher(commands), logger),
+          logger,
+          redis: commands,
+        }),
         {
           connection,
           prefix: QUEUE_PREFIX,

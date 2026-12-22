@@ -13,6 +13,7 @@ import { clipsRouter } from "./modules/clips/routes";
 import { speechRouter } from "./modules/speech/routes";
 import { libraryRouter } from "./modules/library/routes";
 import { storageRouter } from "./modules/storage/routes";
+import { notificationsRouter } from "./modules/notifications/routes";
 import { voiceRouter, type VoiceRouteDeps } from "./modules/voice/routes";
 
 export interface AppDeps {
@@ -89,6 +90,7 @@ export function createApp(deps: AppDeps): Express {
     api.use(clipsRouter({ ...deps.projects, mode: deps.mode }));
     api.use(libraryRouter({ ...deps.projects, mode: deps.mode }));
     api.use(storageRouter({ ...deps.projects, mode: deps.mode }));
+    api.use(notificationsRouter(deps.projects));
     if (deps.projects.enqueueSpeech)
       api.use(
         speechRouter({ ...deps.projects, enqueue: deps.projects.enqueueSpeech, mode: deps.mode }),

@@ -22,4 +22,5 @@ export const storage = {
 export const STORAGE_KEYS = {
   theme: "animatrix:theme",
   sidebarCollapsed: "animatrix:sidebar-collapsed",
+  notifications: "animatrix:notifications",
 } as const;

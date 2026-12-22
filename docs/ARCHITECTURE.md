@@ -191,7 +191,7 @@ erDiagram
 | `Speech`             | workspaceId, title, text, content (JSONB: lines with ids, textId, pace, takes, the narration), deletedAt: standalone text to speech (F31)                                         |
 | `Lesson`             | workspaceId, source (`user`), text, appliesTo (stages[])                                                                                                                          |
 | `Comment`            | artefactVersionId, anchor (JSONB: line id / beat id / frame), body, resolvedAt                                                                                                    |
-| `Notification`       | userId, type, payload, readAt                                                                                                                                                     |
+| `Notification`       | workspaceId, userId? (for accounts), type, payload, dedupeKey (unique: kind and job), readAt                                                                                      |
 
 **Why JSONB for content:** each artefact kind has its own shape (a script is lines with IDs, a timeline is sentences and words). The shape is defined **once** as a Zod schema in `packages/shared`, validated on every write, and stored as JSONB. That gives flexibility without losing type safety.
 
@@ -475,23 +475,24 @@ REST, JSON, versioned under `/api/v1`. All bodies are validated with Zod schemas
 
 ### Main routes
 
-| Area         | Routes                                                                                                                                                                                                                             |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Auth         | `POST /auth/signup` · `/auth/signin` · `/auth/signout` · `/auth/signout-all` · `/auth/verify` · `/auth/reset/request` · `/auth/reset/confirm` · `GET /auth/oauth/:provider` · `/auth/oauth/:provider/callback` · `GET /me`         |
-| Workspaces   | `GET/POST /workspaces` · `GET/PATCH/DELETE /workspaces/:id` · `/workspaces/:id/members` · `/workspaces/:id/brand-kit` · `/workspaces/:id/topic-queue`                                                                              |
-| Providers    | `GET/POST /workspaces/:id/providers` · `PATCH/DELETE /providers/:pid` · `POST /providers/:pid/test` · `GET /workspaces/:id/local` · `GET/PUT /workspaces/:id/stage-models` · `POST /workspaces/:id/sample-pitch` · `GET /registry` |
-| Projects     | `GET/POST /workspaces/:id/projects` · `GET/PATCH/DELETE /projects/:id` · `POST /projects/:id/duplicate`                                                                                                                            |
-| Steps        | `GET /projects/:id/steps` · `POST /projects/:id/steps/:kind/run` · `/approve` · `/request-changes` · `/unlock` · `/cancel`                                                                                                         |
-| Artefacts    | `GET /artefacts/:id` · `GET /artefacts/:id/versions` · `GET /artefacts/:id/versions/:n` · `POST /artefacts/:id/versions` (manual edit) · `POST /artefacts/:id/restore/:n` · `GET /artefacts/:id/diff?from=&to=`                    |
-| Animation    | `GET/POST /workspaces/:id/clips` · `GET/DELETE /clips/:cid` · `POST /clips/:cid/generate` · `/render` · `/cancel` · `GET /clips/:cid/media/:file` (F30)                                                                            |
-| Library      | `GET /workspaces/:id/library` · `GET /library/sounds/:aid/file` · `POST /library/sounds?role=&title=&creator=&page=&licence=&attribution=&checked=` (raw file) · `DELETE /library/sounds/:aid` (F24)                               |
-| Speech       | `GET/POST /workspaces/:id/speech` · `GET/DELETE /speech/:sid` · `POST /speech/:sid/generate` · `/redo` · `/cancel` · `GET /speech/:sid/media/:build/narration.wav\|mp3` (F31)                                                      |
-| Script tools | `POST /lint/script` (fast, synchronous) · `POST /spellcheck`                                                                                                                                                                       |
-| Assets       | `POST /assets/upload-url` (pre-signed, multipart) · `POST /assets/:id/complete` · `GET /assets` · `GET /assets/:id/download-url` · `PATCH /assets/:id` (licence)                                                                   |
-| Jobs         | `GET /jobs?state=&queue=` · `GET /jobs/:id` · `GET /jobs/:id/events` (**SSE**) · `GET /projects/:id/events` (SSE for the whole board) · `POST /jobs/:id/retry`                                                                     |
-| Usage        | `GET /workspaces/:id/usage?from=&to=&groupBy=` · `PUT /workspaces/:id/budget`                                                                                                                                                      |
-| Demo         | `POST /demo/session`                                                                                                                                                                                                               |
-| Ops          | `GET /health` · `GET /ready` · `/admin/queues` (Bull Board, admin only)                                                                                                                                                            |
+| Area          | Routes                                                                                                                                                                                                                             |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Auth          | `POST /auth/signup` · `/auth/signin` · `/auth/signout` · `/auth/signout-all` · `/auth/verify` · `/auth/reset/request` · `/auth/reset/confirm` · `GET /auth/oauth/:provider` · `/auth/oauth/:provider/callback` · `GET /me`         |
+| Workspaces    | `GET/POST /workspaces` · `GET/PATCH/DELETE /workspaces/:id` · `/workspaces/:id/members` · `/workspaces/:id/brand-kit` · `/workspaces/:id/topic-queue`                                                                              |
+| Providers     | `GET/POST /workspaces/:id/providers` · `PATCH/DELETE /providers/:pid` · `POST /providers/:pid/test` · `GET /workspaces/:id/local` · `GET/PUT /workspaces/:id/stage-models` · `POST /workspaces/:id/sample-pitch` · `GET /registry` |
+| Projects      | `GET/POST /workspaces/:id/projects` · `GET/PATCH/DELETE /projects/:id` · `POST /projects/:id/duplicate`                                                                                                                            |
+| Steps         | `GET /projects/:id/steps` · `POST /projects/:id/steps/:kind/run` · `/approve` · `/request-changes` · `/unlock` · `/cancel`                                                                                                         |
+| Artefacts     | `GET /artefacts/:id` · `GET /artefacts/:id/versions` · `GET /artefacts/:id/versions/:n` · `POST /artefacts/:id/versions` (manual edit) · `POST /artefacts/:id/restore/:n` · `GET /artefacts/:id/diff?from=&to=`                    |
+| Animation     | `GET/POST /workspaces/:id/clips` · `GET/DELETE /clips/:cid` · `POST /clips/:cid/generate` · `/render` · `/cancel` · `GET /clips/:cid/media/:file` (F30)                                                                            |
+| Library       | `GET /workspaces/:id/library` · `GET /library/sounds/:aid/file` · `POST /library/sounds?role=&title=&creator=&page=&licence=&attribution=&checked=` (raw file) · `DELETE /library/sounds/:aid` (F24)                               |
+| Speech        | `GET/POST /workspaces/:id/speech` · `GET/DELETE /speech/:sid` · `POST /speech/:sid/generate` · `/redo` · `/cancel` · `GET /speech/:sid/media/:build/narration.wav\|mp3` (F31)                                                      |
+| Script tools  | `POST /lint/script` (fast, synchronous) · `POST /spellcheck`                                                                                                                                                                       |
+| Assets        | `POST /assets/upload-url` (pre-signed, multipart) · `POST /assets/:id/complete` · `GET /assets` · `GET /assets/:id/download-url` · `PATCH /assets/:id` (licence)                                                                   |
+| Jobs          | `GET /jobs?state=&queue=` · `GET /jobs/:id` · `GET /jobs/:id/events` (**SSE**) · `GET /projects/:id/events` (SSE for the whole board) · `POST /jobs/:id/retry`                                                                     |
+| Notifications | `GET /workspaces/:id/notifications` (latest 30, unread count) · `POST /workspaces/:id/notifications/read` (`ids`, or all)                                                                                                          |
+| Usage         | `GET /workspaces/:id/usage?from=&to=&groupBy=` · `PUT /workspaces/:id/budget`                                                                                                                                                      |
+| Demo          | `POST /demo/session`                                                                                                                                                                                                               |
+| Ops           | `GET /health` · `GET /ready` · `/admin/queues` (Bull Board, admin only)                                                                                                                                                            |
 
 ### Conventions
 

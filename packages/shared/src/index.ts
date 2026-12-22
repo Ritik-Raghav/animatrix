@@ -6,6 +6,7 @@ export * from "./ai";
 export * from "./tts";
 export * from "./step-machine";
 export * from "./projects";
+export * from "./notifications";
 export * from "./research";
 export * from "./story";
 export * from "./script";
