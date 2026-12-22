@@ -171,7 +171,7 @@ it("F08-T06: sends the genre, tone and length chosen, and remembers them without
     expect(field).toHaveAttribute("placeholder", "What happens when you send a message?");
     await user.type(field, "Why managed databases cost so much");
     await user.click(screen.getByRole("button", { name: "Draft pitches" }));
-    const body: unknown = JSON.parse(String(start.mock.calls[0]![1]!.body));
+    const body: unknown = JSON.parse(start.mock.calls[0]![1]!.body as string);
     expect(body).toEqual({
       topic: "Why managed databases cost so much",
       format: "explainer",
