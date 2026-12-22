@@ -7,6 +7,7 @@ import { narrationRequestSchema } from "./narration";
 import { scriptContentSchema, reasonsSchema } from "./script";
 import { hooksContentSchema, beatsContentSchema } from "./story";
 import { researchInputSchema, researchContentSchema } from "./research";
+import { directionFields, directionSchema } from "./direction";
 import { z } from "zod";
 import { JOB_STATES, jobErrorSchema } from "./ai";
 import { pitchSchema } from "./artefacts";
@@ -20,11 +21,12 @@ import { QUEUE_NAMES, STEP_KINDS, STEP_STATES } from "./pipeline";
 
 export const VIDEO_FORMATS = ["explainer", "short"] as const;
 
-/** What the creator asked for: the topic, an optional first line, and the format. */
+/** What the creator asked for: the topic, an optional first line, the format and the direction. */
 export const projectBriefSchema = z.object({
   topic: z.string().trim().min(3, "Describe the topic first.").max(500),
   hook: z.string().trim().max(300).default(""),
   format: z.enum(VIDEO_FORMATS).default("explainer"),
+  ...directionFields,
 });
 export type ProjectBrief = z.infer<typeof projectBriefSchema>;
 
@@ -117,6 +119,11 @@ export const updateProjectBodySchema = z
     title: z.string().trim().min(1).max(120),
     mode: z.enum(["guided", "autopilot"]),
     status: z.enum(["active", "archived"]),
+    /** Change the genre or tone; the steps still to run follow it. */
+    direction: z.object({
+      genre: directionSchema.shape.genre.unwrap().optional(),
+      tone: directionSchema.shape.tone.unwrap().optional(),
+    }),
   })
   .partial();
 

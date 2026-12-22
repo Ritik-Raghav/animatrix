@@ -15,6 +15,7 @@ import {
   runStepResultSchema,
   versionViewSchema,
   type CreateProjectBody,
+  type Direction,
   type StepKind,
   deletedSchema,
 } from "@animatrix/shared";
@@ -178,8 +179,11 @@ export function useUpdateProject(projectId: string) {
   const client = useQueryClient();
   const refresh = useRefresh();
   return useMutation({
-    mutationFn: (body: { title?: string; status?: "active" | "archived" }) =>
-      apiSend("PATCH", `${W}/projects/${projectId}`, projectViewSchema, body),
+    mutationFn: (body: {
+      title?: string;
+      status?: "active" | "archived";
+      direction?: Partial<Pick<Direction, "genre" | "tone">>;
+    }) => apiSend("PATCH", `${W}/projects/${projectId}`, projectViewSchema, body),
     onSuccess: (project) => {
       client.setQueryData(projectKeys.one(projectId), project);
       return refresh(projectId);

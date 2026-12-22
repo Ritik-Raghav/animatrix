@@ -1,4 +1,4 @@
-import type { ClipQuality, ClipView } from "@animatrix/shared";
+import { TONES, type ClipQuality, type ClipView } from "@animatrix/shared";
 import { toast } from "sonner";
 import { freedNote } from "@/lib/disk";
 import { useQuery } from "@tanstack/react-query";
@@ -98,7 +98,8 @@ function Loaded({ clip }: { clip: ClipView }) {
         <div className="min-w-0 flex-1">
           <h1 className="type-title wrap-anywhere">{clip.title}</h1>
           <p className="mt-2 text-14 tabular-nums text-text-2">
-            {lengthLabel(clip.seconds)}, {shapeLabel(clip.format).toLowerCase()}.{" "}
+            {lengthLabel(clip.seconds)}, {shapeLabel(clip.format).toLowerCase()},{" "}
+            {TONES[clip.tone].label.toLowerCase()}.{" "}
             <span className={TONE_CLASS[status.tone]}>{status.label}</span>
           </p>
         </div>
@@ -150,7 +151,9 @@ function Loaded({ clip }: { clip: ClipView }) {
           </Notice>
         )}
         {clip.outOfDate && !working && (
-          <Notice>The preview is from an earlier script, length or shape. Generate again.</Notice>
+          <Notice>
+            The preview is from an earlier script, length, shape or tone. Generate again.
+          </Notice>
         )}
         {clip.warnings.map((w) => (
           <Notice key={w}>{w}</Notice>
@@ -222,7 +225,12 @@ function Loaded({ clip }: { clip: ClipView }) {
           </h2>
           <ClipComposer
             key={clip.revision + clip.updatedAt}
-            initial={{ script: clip.script, seconds: clip.seconds, format: clip.format }}
+            initial={{
+              script: clip.script,
+              seconds: clip.seconds,
+              format: clip.format,
+              tone: clip.tone,
+            }}
             submitLabel={clip.preview ? "Generate again" : "Generate"}
             note={Boolean(clip.preview)}
             busy={generate.isPending}

@@ -1,6 +1,8 @@
 import {
-  HOOK_TYPE_LABEL,
+  GENRES,
+  hookLabel,
   lintHook,
+  videoSpec,
   hooksContentSchema,
   type Hook,
   beatsContentSchema,
@@ -22,7 +24,9 @@ import { voiceSetupQuery } from "../providers/voice-api";
 import type { useStepAction } from "./project-api";
 import { BeatSheet } from "./beat-sheet";
 
-type Format = ProjectView["brief"]["format"];
+type Brief = ProjectView["brief"];
+const checkHook = (hook: Hook, wpm: number, brief: Brief) =>
+  lintHook(hook, wpm, brief, GENRES[brief.genre].lint);
 
 export type StoryProps = {
   step: StepView;
@@ -33,8 +37,8 @@ export type StoryProps = {
 
 const clock = (t: number) => Math.floor(t / 60) + ":" + String(Math.round(t % 60)).padStart(2, "0");
 
-function HookDetail({ hook, wpm, format }: { hook: Hook; wpm: number; format: Format }) {
-  const { findings } = lintHook(hook, wpm, format);
+function HookDetail({ hook, wpm, brief }: { hook: Hook; wpm: number; brief: Brief }) {
+  const { findings } = checkHook(hook, wpm, brief);
   return (
     <div className="grid gap-4 pb-1 pt-3 text-14">
       {hook.promise && (
@@ -98,7 +102,8 @@ function HookList({ step, action, onOpen, project }: StoryProps) {
   const parsed = hooksContentSchema.safeParse(step.current?.content);
   if (!parsed.success) return <p role="alert">This version can’t be read. Write another set.</p>;
   const { hooks, wpm } = parsed.data;
-  const format = project.brief.format;
+  const { brief } = project;
+  const { claim } = GENRES[brief.genre].lint;
   const approved = step.state === "approved";
   const saved = voice.data?.voice;
   const chosen = hooks[selected] ?? hooks[0]!;
@@ -113,7 +118,7 @@ function HookList({ step, action, onOpen, project }: StoryProps) {
         <ol className="divide-y divide-rule">
           {hooks.map((hook, i) => {
             const on = selected === i;
-            const { findings, firstSurprise, end } = lintHook(hook, wpm, format);
+            const { findings, firstSurprise, end } = checkHook(hook, wpm, brief);
             const errors = findings.filter((f) => f.severity === "error").length;
             return (
               <li key={i} className={cn(on && "bg-blue-wash")}>
@@ -139,7 +144,7 @@ function HookList({ step, action, onOpen, project }: StoryProps) {
                   <span className="grid min-w-0 gap-1 wrap-anywhere">
                     <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="type-label text-text-2">
-                        {HOOK_TYPE_LABEL[hook.type] ?? hook.type}
+                        {hookLabel(hook.type, brief.genre)}
                       </span>
                       {approved && step.current?.choice === i && <Chip tone="done">Chosen</Chip>}
                     </span>
@@ -147,8 +152,8 @@ function HookList({ step, action, onOpen, project }: StoryProps) {
                     {!on && <span className="text-16 font-semibold">{hook.lines[0]!.text}</span>}
                     <span className="text-13 tabular-nums text-text-2">
                       {firstSurprise === null
-                        ? "No line is tagged surprise"
-                        : `The claim lands at ${clock(firstSurprise)}`}
+                        ? `No line is tagged ${claim.jobs.join(" or ")}`
+                        : `The ${claim.word === "surprise" ? "claim" : claim.word} lands at ${clock(firstSurprise)}`}
                       {`, the title card at ${clock(end)}, with `}
                       {errors ? (
                         <span className="text-red">
@@ -163,7 +168,7 @@ function HookList({ step, action, onOpen, project }: StoryProps) {
                 </label>
                 {on && (
                   <div className="pb-3 pl-[3.25rem] pr-3 sm:pr-4">
-                    <HookDetail hook={hook} wpm={wpm} format={format} />
+                    <HookDetail hook={hook} wpm={wpm} brief={brief} />
                   </div>
                 )}
               </li>
@@ -263,7 +268,7 @@ export function StoryPanel(props: StoryProps) {
         <div className="grid gap-2 border-y border-rule py-4">
           <p>
             {hooks
-              ? "Five genuinely different cold opens, each the first 20 to 30 seconds with its visuals. You pick one."
+              ? `Five genuinely different cold opens, each the first ${videoSpec(project.brief).hook.span} seconds with its visuals. You pick one.`
               : "Design the whole video as beats before any narration: the question each raises, its picture and what the viewer understands. Your hook's lines open it."}
           </p>
           <p className="text-text-2">

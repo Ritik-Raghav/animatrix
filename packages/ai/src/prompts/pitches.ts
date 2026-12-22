@@ -1,47 +1,38 @@
 import type { TextRequest } from "../types";
+import { packOf, SCIENCE, specOf, withDirection, type PromptDirection } from "./direction";
 import { asData } from "./untrusted";
 
 /** Stored with every generated version so outputs can be traced to the prompt that made them. */
-export const PITCHES_PROMPT_VERSION = "pitches@2";
+export const PITCHES_PROMPT_VERSION = "pitches@3";
 
-export interface PitchesPromptInput {
+export interface PitchesPromptInput extends Partial<PromptDirection> {
   topic: string;
-  format: "explainer" | "short";
+  format: PromptDirection["format"];
   count: number;
-  /** Workspace house rules and lessons; empty until workspaces have profiles. */
-  houseRules?: string[];
 }
-
-// The playbook's step 0 and section 12, as the topic queue's pitches were written to them.
-const SYSTEM = `You pitch Vsauce-style science videos for an animated channel: tight, Kurzgesagt-calibre writing, curious and warm, never hyped.
-
-Every pitch is a story, not a list of facts: an everyday question, a surprising tangent, a deeper idea, a reveal that recasts the opening question, and a quiet, thoughtful ending.
-
-- The hook: the strangest true claim in the video, said to "you", landing in the first five seconds and paying off the title at once. No names, years, scene-setting, definitions, "in this video" or "have you ever wondered".
-- The journey: a destination named in the hook, reached through stops that each get bigger, stranger or closer to "you" than the last, with a surprise roughly every 40 seconds. Something on screen shows the progress (a thermometer sliding down, a time machine's dial, a scale rail).
-- The surprises: the "wait, what?" moments. Each one is true and checkable.
-- The reveal recasts the opening; the ending says what it means for you, warm and a little awe-struck.
-- Why it holds viewers: one or two sentences.
-- Fact notes: the claims that need careful wording, and how to word them. Never pitch a claim you aren't confident is true.
-
-Use plain, specific language. No clickbait wording, no exaggeration.`;
-
-const FORMAT: Record<PitchesPromptInput["format"], string> = {
-  explainer: "a 10 to 14 minute landscape explainer, so give each journey 5 to 9 stops",
-  short: "a vertical Short under 60 seconds, so keep the journey to 3 or 4 quick stops",
-};
 
 /** The pitches step (step 0): the creator's topic in, `count` pitches out. */
 export function pitchesPrompt(input: PitchesPromptInput): Pick<TextRequest, "system" | "messages"> {
-  const rules = input.houseRules?.length
-    ? `\n\nHouse rules for this channel:\n${input.houseRules.map((r) => `- ${r}`).join("\n")}`
-    : "";
+  const d: PromptDirection = { ...SCIENCE, ...input };
+  const { pitch } = packOf(d);
+  const system = `${pitch.opening}
+
+${pitch.shape}
+
+- The hook: ${pitch.hook}
+- The journey: ${pitch.journey}
+- The surprises: ${pitch.surprises}
+- ${pitch.reveal}
+- Why it holds viewers: one or two sentences.
+- Fact notes: ${pitch.notes}
+
+${pitch.close}`;
   return {
-    system: SYSTEM + rules,
+    system: withDirection(system, d),
     messages: [
       {
         role: "user",
-        content: `Write ${input.count === 1 ? "one pitch" : `${input.count} distinct pitches`} for ${FORMAT[input.format]}, based on the creator's topic below.\n\n${asData("topic", input.topic)}`,
+        content: `Write ${input.count === 1 ? "one pitch" : `${input.count} distinct pitches`} for ${specOf(d).pitch}, based on the creator's topic below.\n\n${asData("topic", input.topic)}`,
       },
     ],
   };

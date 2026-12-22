@@ -58,13 +58,13 @@ export function HomePage() {
           What's the next video about?
         </h1>
         <p className="mt-3 max-w-[56ch] text-16 text-text-2">
-          Start with a question or paste a script. You approve each step.
+          Start with a topic or paste a script. You approve each step.
         </p>
         <div className="mt-8">
           <Composer
             mode={draft.mode}
-            format={draft.format}
-            setFormat={(format) => update({ format })}
+            kind={draft}
+            setKind={update}
             setMode={(mode) => update({ mode })}
             value={draft[draft.mode]}
             onChange={(text) => update({ [draft.mode]: text })}

@@ -1,4 +1,6 @@
 export * from "./pipeline";
+export * from "./lint-rules";
+export * from "./direction";
 export * from "./problem";
 export * from "./system";
 export * from "./artefacts";
@@ -10,6 +12,7 @@ export * from "./notifications";
 export * from "./research";
 export * from "./story";
 export * from "./script";
+export * from "./channel";
 export * from "./tools";
 export * from "./narration";
 export * from "./timeline";

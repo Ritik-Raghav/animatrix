@@ -162,6 +162,9 @@ describe("the llm queue against real Postgres and Redis (F04-T07, F04-T20)", () 
         input: {
           topic: "Why is the sky dark at night?",
           format: "explainer",
+          genre: "science",
+          tone: "curious",
+          length: "full",
           ...(home ? { count: 3 as const } : {}),
         },
       },
@@ -316,7 +319,7 @@ describe("the llm queue against real Postgres and Redis (F04-T07, F04-T20)", () 
       requestedModel: "claude-opus-5-5",
       costMicros: 14_000,
       warnings: [],
-      promptVersion: "pitches@2",
+      promptVersion: "pitches@3",
     });
     expect(result.attempts).toEqual([
       {

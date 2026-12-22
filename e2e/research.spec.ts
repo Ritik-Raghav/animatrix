@@ -83,3 +83,39 @@ test("F09-T05: draft with both source types, edit a fact, verify and approve", a
   await page.getByRole("button", { name: "Approve research" }).click();
   await expect(page.getByRole("button", { name: "Reopen research" })).toBeVisible();
 });
+
+test("F09-T07: a story can start from its pitch alone, and the creator's notes are a source", async ({
+  page,
+}) => {
+  await stub(page);
+  const project = researchProject();
+  Object.assign(project.steps[1]!, { state: "ready", current: null });
+  Object.assign(project.brief, { genre: "history" });
+  const path = "**/api/v1/workspaces/current/projects/" + PROJECT_ID;
+  await page.route(path, (r) => {
+    if (r.request().method() === "PATCH")
+      Object.assign(project.brief, (r.request().postDataJSON() as { direction: object }).direction);
+    return r.fulfill({ json: project });
+  });
+  const calls: unknown[] = [];
+  await page.route(path + "/steps/research/run", (r) => {
+    calls.push(r.request().postDataJSON());
+    return r.fulfill({ json: { jobId: "run", project } });
+  });
+  await page.goto("/projects/" + PROJECT_ID + "?step=research");
+  const draft = page.getByRole("button", { name: "Draft research" });
+  await draft.click();
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("Add a link, a PDF or your notes"); // prettier-ignore
+  await page.getByLabel("Your notes").fill("The keeper wrote a diary.");
+  await draft.click();
+  await expect.poll(() => calls.length).toBe(1);
+  expect(calls[0]).toMatchObject({ research: { notes: "The keeper wrote a diary." } });
+
+  await page.getByRole("button", { name: "Genre: History" }).click();
+  await page.getByRole("menuitemradio", { name: "Story", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Genre: Story" })).toBeEnabled();
+  await page.getByLabel("Your notes").clear();
+  await draft.click();
+  await expect.poll(() => calls.length).toBe(2);
+  expect(calls[1]).toMatchObject({ research: { search: false, urls: [], pdfs: [] } });
+});

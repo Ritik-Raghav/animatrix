@@ -72,7 +72,8 @@ You may only write inside `src/`. Files outside it are restored before every che
    Keep the narration's rhythm.
 4. **Show, then tell.** The picture must explain each line with the sound off. A physical metaphor,
    not a diagram with labels. At most one short on-screen text per beat; numbers on screen only when
-   the number is the point. On-screen text is British English and spelled correctly.
+   the number is the point. On-screen text uses the `spelling` in `brief/project.json` (British English
+   when it says nothing) and is spelled correctly.
 5. **Models first (lesson 27).** Draw every recurring model (heads, faces, hands, animals, props) once
    in `src/models.tsx` at full quality, starting from the approved model sheet, then use them
    everywhere. Human figures use the rig: they must move well (walk cycles, weight, overlapping

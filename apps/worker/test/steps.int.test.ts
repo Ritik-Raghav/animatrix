@@ -40,6 +40,7 @@ const pitch = (n: number) => ({
 /** A model that writes as many pitches as it's asked for, after `delayMs`. */
 let delayMs = 0;
 let lastPrompt = "";
+let lastSystem = "";
 const writer = (provider: LlmProviderId, _options: AdapterOptions = {}): LlmAdapter =>
   ({
     provider,
@@ -58,6 +59,7 @@ const writer = (provider: LlmProviderId, _options: AdapterOptions = {}): LlmAdap
       messages: { content: string }[];
     }) => {
       lastPrompt = req.messages.map((m) => m.content).join("\n");
+      lastSystem = req.system ?? "";
       const count = Number(/Write (\d+) distinct pitches/.exec(lastPrompt)?.[1] ?? 1);
       await new Promise((r) => setTimeout(r, delayMs));
       return {
@@ -301,6 +303,60 @@ describe("pipeline steps on the llm queue (M3a, F08)", () => {
     return { project, step, jobId, job };
   }
 
+  it("F09-T07: a story is outlined from its pitch alone, in the channel's voice", async () => {
+    await db.workspace.update({
+      where: { id: WORKSPACE },
+      data: { profile: { audience: "Seven-year-olds", houseRules: ["Nobody gets hurt."] } },
+    });
+    await db.lesson.create({
+      data: { workspaceId: WORKSPACE, source: "user", text: "Keep names short.", appliesTo: ["research"] }, // prettier-ignore
+    });
+    try {
+      const { project, step, job } = await queued("A lighthouse keeper afraid of the dark");
+      await job.waitUntilFinished(events, 15000);
+      await db.project.update({
+        where: { id: project.id },
+        data: { brief: { topic: "A lighthouse keeper afraid of the dark", hook: "", format: "short", genre: "story", tone: "calm" } }, // prettier-ignore
+      });
+      await db.step.update({ where: { id: step.id }, data: { state: "approved" } });
+      await db.artefactVersion.updateMany({
+        where: { artefact: { stepId: step.id } },
+        data: { choice: 0 },
+      });
+      const target = await db.step.update({
+        where: { projectId_kind: { projectId: project.id, kind: "research" } },
+        data: { state: "queued" },
+      });
+      const jobId = randomUUID();
+      await db.job.create({
+        data: { id: jobId, stepId: target.id, queue: "llm", kind: "step_run" },
+      });
+      const run = await queue.add(
+        "step_run",
+        { kind: "step_run", step: "research", stepId: target.id, jobId, workspaceId: WORKSPACE, projectId: project.id }, // prettier-ignore
+        { jobId, attempts: 1 },
+      );
+      await run.waitUntilFinished(events, 15000);
+      expect(lastSystem).toContain("Research a short animated story");
+      expect(lastSystem).toContain("Tone: calm.");
+      expect(lastSystem).toContain("The audience: Seven-year-olds");
+      expect(lastSystem).toContain("- Nobody gets hurt.\n- Keep names short.");
+      const saved = await db.step.findUniqueOrThrow({
+        where: { id: target.id },
+        include: { artefacts: { include: { currentVersion: true } } },
+      });
+      expect(saved.state).toBe("awaiting_review");
+      const content = saved.artefacts[0]?.currentVersion?.content as { warnings: string[] };
+      expect(content).toMatchObject({
+        facts: [{ claim: "Heat", quote: "", source: null, verifiedBy: "unverified" }],
+      });
+      expect(content.warnings.join(" ")).toContain("1 claim has no source");
+    } finally {
+      await db.lesson.deleteMany();
+      await db.workspace.update({ where: { id: WORKSPACE }, data: { profile: {} } });
+    }
+  });
+
   it.each([null, "claudeCode", "codex"] as const)(
     "F09-T01: writes a timed outline from the selected pitch with account override %s",
     async (account) => {
@@ -520,7 +576,7 @@ describe("pipeline steps on the llm queue (M3a, F08)", () => {
       n: 1,
       createdBy: "ai",
       modelUsed: "granite4.2:3b",
-      promptVersion: "pitches@2",
+      promptVersion: "pitches@3",
       note: "More about lasers",
     });
     expect(pitchesContentSchema.parse(version.content).pitches).toHaveLength(4);

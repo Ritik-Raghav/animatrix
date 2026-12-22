@@ -54,7 +54,7 @@ export async function checkModel(
       const result = await adapter.generateStructured(
         {
           model,
-          system: "You outline science videos. Keep every stop under twelve words.",
+          system: "You outline explainer videos. Keep every stop under twelve words.",
           messages: [
             {
               role: "user",

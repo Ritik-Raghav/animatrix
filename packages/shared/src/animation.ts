@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { videoSpec, type VideoShape } from "./direction";
 import { studioFrame, studioProfile } from "./studio";
 import type { Timeline } from "./timeline";
 
@@ -38,11 +39,12 @@ export interface VideoClock {
 
 const round = (s: number) => Math.round(s * 1000) / 1000;
 
-export function videoClock(t: Timeline, format: "explainer" | "short"): VideoClock {
-  const { leadInSeconds, titleCardSeconds, endScreenSeconds } = studioProfile;
+export function videoClock(t: Timeline, shape: VideoShape): VideoClock {
+  const { leadInSeconds, titleCardSeconds } = studioProfile;
+  const { tail, endScreen } = videoSpec(shape);
   const first = t.lines[0]!.section;
   const coldOpenEnd = t.lines.findIndex((l) => l.section !== first);
-  const hasTitle = format === "explainer" && coldOpenEnd > 0;
+  const hasTitle = endScreen > 0 && coldOpenEnd > 0;
   const shift = (i: number) =>
     leadInSeconds + (hasTitle && i >= coldOpenEnd ? titleCardSeconds : 0);
   const lines = t.lines.map((l, i) => {
@@ -71,7 +73,6 @@ export function videoClock(t: Timeline, format: "explainer" | "short"): VideoClo
     title = { after: before.id, startF, endF: startF + studioFrame(titleCardSeconds) };
   }
   const lastEnd = lines.at(-1)!.end;
-  const tail = format === "explainer" ? endScreenSeconds : 1;
   const totalFrames = studioFrame(lastEnd + tail);
   const byId = new Map(t.lines.map((l, i) => [l.id, i]));
   const cues = t.cues.map((c) => ({
@@ -85,7 +86,7 @@ export function videoClock(t: Timeline, format: "explainer" | "short"): VideoClo
     lines,
     title,
     cues,
-    endScreen: format === "explainer" ? { startF: studioFrame(lastEnd), endF: totalFrames } : null,
+    endScreen: endScreen ? { startF: studioFrame(lastEnd), endF: totalFrames } : null,
     totalFrames,
   };
 }
@@ -104,11 +105,11 @@ export interface BatchRange {
  * The review batches: three at section boundaries closest to the thirds of the video (video 4:
  * sections 0–3, 4–7 and 8–11 with the end screen), one for a Short or a video too short to split.
  */
-export function animationBatches(clock: VideoClock, format: "explainer" | "short"): BatchRange[] {
+export function animationBatches(clock: VideoClock, shape: VideoShape): BatchRange[] {
   const { lines, totalFrames } = clock;
   const starts = lines.flatMap((l, i) => (i && l.section !== lines[i - 1]!.section ? [i] : []));
   let cuts: number[] = [];
-  if (format === "explainer" && starts.length) {
+  if (videoSpec(shape).split && starts.length) {
     // The pair of section starts nearest the two thirds together; one cut if there's one start.
     const off = (i: number, third: number) => Math.abs(lines[i]!.startF - totalFrames * third);
     let best = Infinity;

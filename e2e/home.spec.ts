@@ -325,6 +325,9 @@ test("F08-T04: draft from a topic, compare the returned pitches and save a hook"
     expect(route.request().postDataJSON()).toEqual({
       topic,
       format: "short",
+      length: "full",
+      genre: "general",
+      tone: "curious",
       count: 3,
     });
     return route.fulfill({ status: 202, json: { jobId } });

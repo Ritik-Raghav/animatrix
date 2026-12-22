@@ -780,6 +780,24 @@ assert len(thumb)<2000000 and Image.open(io.BytesIO(thumb)).size==(1280,720)`,
     expect(bus.events).toContainEqual({ type: "project", projectId: p.id });
   });
 
+  it("F06-T08: a project keeps its genre, tone and length; genre and tone can change", async () => {
+    const server = app();
+    const old = await create(server, { topic: "Why is the sky dark?" });
+    expect(old.brief).toMatchObject({ genre: "science", tone: "curious", length: "full" });
+    const p = await create(server, {
+      topic: "Why managed databases cost so much",
+      genre: "technology",
+      tone: "horror",
+      length: "brief",
+    });
+    expect(p.brief).toMatchObject({ genre: "technology", tone: "horror", length: "brief" });
+    const patch = (body: object) => request(server).patch(`${W}/projects/${p.id}`).send(body);
+    const changed = projectViewSchema.parse((await patch({ direction: { tone: "funny" } })).body);
+    expect(changed.brief).toEqual({ ...p.brief, tone: "funny" });
+    expect(changed.title).toBe(p.title);
+    expect((await patch({ direction: { tone: "angry" } })).status).toBe(422);
+  });
+
   it("starts the Pitches step only with a model, once per idempotency key", async () => {
     const server = app();
     const p = await create(server, { topic: "Absolute zero" });

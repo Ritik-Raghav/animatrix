@@ -86,6 +86,7 @@ export function toClipView(row: ClipRow): ClipView {
     script: row.script,
     seconds: row.seconds,
     format,
+    tone: content.tone,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     preview: content.preview ? `${base(row.id)}/preview-r${content.revision}.mp4` : null,
@@ -100,7 +101,10 @@ export function toClipView(row: ClipRow): ClipView {
       })),
     outOfDate: Boolean(
       made &&
-      (made.script !== row.script || made.seconds !== row.seconds || made.format !== format),
+      (made.script !== row.script ||
+        made.seconds !== row.seconds ||
+        made.format !== format ||
+        made.tone !== content.tone),
     ),
     summary: content.summary,
     warnings: content.warnings,
@@ -120,7 +124,7 @@ export function toClipView(row: ClipRow): ClipView {
 }
 
 /**
- * Animation on its own (outside a project): write a script, pick a length and a shape, and the
+ * Animation on its own (outside a project): write a script, pick a length, shape and tone, and the
  * animator writes the scenes; then render them in full. Jobs run on the host worker.
  */
 export function clipsRouter(deps: ClipRouteDeps): Router {
@@ -239,7 +243,7 @@ export function clipsRouter(deps: ClipRouteDeps): Router {
         script: body.script,
         seconds: body.seconds,
         format: body.format,
-        content: clipContentSchema.parse({}),
+        content: clipContentSchema.parse({ tone: body.tone }),
       },
     });
     await start(req, workspaceId, created.id, { kind: "clip_generate", cli });
@@ -256,7 +260,7 @@ export function clipsRouter(deps: ClipRouteDeps): Router {
     const row = await clip(workspaceId, req.params.clipId);
     const body = generateClipBodySchema.parse(req.body);
     const { cli } = await chainFor(req, workspaceId);
-    if (body.script !== undefined || body.seconds !== undefined || body.format !== undefined) {
+    if ([body.script, body.seconds, body.format, body.tone].some((v) => v !== undefined)) {
       if (row.jobs[0] && ACTIVE.some((s) => s === row.jobs[0]!.state))
         throw HttpError.conflict("This animation is already working. Wait or cancel it.");
       await db.clip.update({
@@ -265,6 +269,9 @@ export function clipsRouter(deps: ClipRouteDeps): Router {
           ...(body.script !== undefined ? { script: body.script } : {}),
           ...(body.seconds !== undefined ? { seconds: body.seconds } : {}),
           ...(body.format !== undefined ? { format: body.format } : {}),
+          ...(body.tone !== undefined
+            ? { content: { ...clipContentSchema.parse(row.content), tone: body.tone } }
+            : {}),
         },
       });
     }

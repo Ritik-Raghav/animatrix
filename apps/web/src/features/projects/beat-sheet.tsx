@@ -2,6 +2,7 @@ import {
   beatsContentSchema,
   finalSeconds,
   fixedBeats,
+  GENRES,
   isSurprise,
   JOBS,
   lengthNote,
@@ -9,6 +10,8 @@ import {
   moveBeat,
   pacing,
   splitBeat,
+  videoSpec,
+  type LintRules,
   type Beat,
   type BeatsContent,
 } from "@animatrix/shared";
@@ -29,22 +32,27 @@ const fields = {
   onScreen: "On-screen text",
 } as const;
 
-function Pacing({ beats }: { beats: Beat[] }) {
-  const { total, gaps, starts } = pacing(beats);
+function Pacing({ beats, rules }: { beats: Beat[]; rules: LintRules }) {
+  const { pulse } = rules;
+  const { total, gaps, starts } = pacing(beats, rules);
+  const strong = (b: Beat) => (pulse ? b.jobs.some((j) => pulse.jobs.includes(j)) : isSurprise(b));
+  const surprises = !pulse || pulse.word === "surprise";
+  const count = beats.filter(strong).length;
   const heroes = beats.filter((b) => b.hero).length;
-  const over60 = gaps.filter((g) => g.severity === "error").length;
+  const tooLong = gaps.filter((g) => g.severity === "error").length;
   const longest = gaps.reduce((a, g) => (g.end - g.start > a.end - a.start ? g : a), gaps[0]!);
   return (
     <div className="grid gap-2 tabular-nums">
       <h3 className="flex justify-between text-16 font-semibold">
-        Surprises over time<span>{time(total)}</span>
+        {surprises ? "Surprises over time" : "Pace over time"}
+        <span>{time(total)}</span>
       </h3>
       <svg
         className="h-7 w-full bg-panel-2"
         viewBox={`0 0 ${Math.max(1, total)} 28`}
         preserveAspectRatio="none"
         role="img"
-        aria-label={`${beats.filter(isSurprise).length} surprises in ${total} seconds`}
+        aria-label={`${count} ${surprises ? "surprises" : "strong moments"} in ${total} seconds`}
       >
         {gaps.map((g) => (
           <rect
@@ -60,25 +68,27 @@ function Pacing({ beats }: { beats: Beat[] }) {
             key={i}
             x1={start}
             x2={start}
-            y1={isSurprise(beats[i]!) ? 0 : 16}
+            y1={strong(beats[i]!) ? 0 : 16}
             y2={28}
             vectorEffect="non-scaling-stroke"
-            strokeWidth={isSurprise(beats[i]!) ? 3 : 1}
-            className={isSurprise(beats[i]!) ? "stroke-red" : "stroke-rule-strong"}
+            strokeWidth={strong(beats[i]!) ? 3 : 1}
+            className={strong(beats[i]!) ? "stroke-red" : "stroke-rule-strong"}
           />
         ))}
       </svg>
       <p className="text-13 text-text-2" aria-live="polite">
-        {gaps.length ? (
-          <>
-            {gaps.length} {gaps.length === 1 ? "stretch runs" : "stretches run"} over 45 seconds
-            without a surprise{over60 ? `, ${over60} of them over 60` : ""}; the longest is{" "}
-            {time(longest.end - longest.start)}, from {time(longest.start)}. The rule: every 30 to
-            45 seconds, never over 60.
-          </>
-        ) : (
-          "A surprise at least every 45 seconds."
-        )}{" "}
+        {pulse &&
+          (gaps.length ? (
+            <>
+              {gaps.length} {gaps.length === 1 ? "stretch runs" : "stretches run"} over {pulse.warn}{" "}
+              seconds without a {pulse.word}
+              {tooLong ? `, ${tooLong} of them over ${pulse.error}` : ""}; the longest is{" "}
+              {time(longest.end - longest.start)}, from {time(longest.start)}. The rule: every 30 to{" "}
+              {pulse.warn} seconds, never over {pulse.error}.{" "}
+            </>
+          ) : (
+            `A ${pulse.word} at least every ${pulse.warn} seconds. `
+          ))}
         {heroes} thumbnail {heroes === 1 ? "shot" : "shots"} (★)
         {heroes < Math.floor(total / 60)
           ? ` in ${Math.round(total / 60)} minutes; the rule is at least one a minute.`
@@ -123,9 +133,9 @@ export function BeatSheet({
   const approved = step.state === "approved";
   const { starts, total } = pacing(beats);
   const fixed = fixedBeats(beats);
-  const format = project.brief.format;
-  const final = finalSeconds(total, format);
-  const length = lengthNote(final, format);
+  const { endScreen } = videoSpec(project.brief);
+  const final = finalSeconds(total, project.brief);
+  const length = lengthNote(final, project.brief);
   const issue = !beatsContentSchema.safeParse({ ...initial, beats }).success
     ? "Complete each field, give each beat a job and use positive whole seconds. Keep text under 1,500 characters."
     : "";
@@ -147,7 +157,7 @@ export function BeatSheet({
   return (
     <div className="grid min-w-0 gap-4">
       <VisualLanguage rules={initial.visualLanguage} />
-      <Pacing beats={beats} />
+      <Pacing beats={beats} rules={GENRES[project.brief.genre].lint} />
       {!approved && (
         <p className="text-13 text-text-2">
           The cold open is your hook, line for line. Drag the handles or use the up and down arrows
@@ -361,7 +371,7 @@ export function BeatSheet({
         })}
       </ol>
       <p className="text-13 tabular-nums text-text-2">
-        About {time(final)} in total{format === "explainer" && ", with the 20-second end screen"}.
+        About {time(final)} in total{endScreen > 0 && `, with the ${endScreen}-second end screen`}.
         The locked voice sets the real times.
       </p>
       {length && <Notice>{length}</Notice>}

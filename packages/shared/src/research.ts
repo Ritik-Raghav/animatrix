@@ -1,3 +1,4 @@
+import { videoSpec, type VideoShape } from "./direction";
 import { z } from "zod";
 
 export const sourceUrl = z
@@ -16,8 +17,11 @@ export const pdfPagesSchema = z
   .refine((p) => p.join("").trim().length > 0 && p.join("").length <= 30000);
 export const autoResearchProviderSchema = z.enum(["claudeCode", "codex"]);
 export type AutoResearchProvider = z.infer<typeof autoResearchProviderSchema>;
+/** The creator's own notes: a brief, a product page, a draft. Read as a source like any other. */
+export const NOTES_SOURCE = "Your notes";
 export const researchInputSchema = z
   .object({
+    notes: z.string().trim().max(20_000, "Keep the notes under 20,000 characters.").optional(),
     search: z.boolean(),
     autoProvider: autoResearchProviderSchema.optional(),
     urls: z.array(sourceUrl).max(5),
@@ -25,12 +29,11 @@ export const researchInputSchema = z
       .array(z.object({ name: z.string().trim().min(1).max(255), pages: pdfPagesSchema }))
       .max(3),
   })
-  .refine(
-    (x) => x.search || x.urls.length + x.pdfs.length > 0,
-    "Add a link or PDF, or enable search.",
-  )
   .refine((x) => !x.autoProvider || x.search, "Auto research requires web search.");
 export type ResearchInput = z.infer<typeof researchInputSchema>;
+/** Whether there's anything to read. A sourced genre can't be researched without it. */
+export const hasMaterial = (x: ResearchInput) =>
+  x.search || x.urls.length + x.pdfs.length > 0 || Boolean(x.notes);
 
 const confidence = z.enum(["low", "medium", "high"]);
 /*
@@ -80,14 +83,15 @@ export const researchContentSchema = z.object({
       z.object({
         claim: line,
         value: z.string().max(250),
-        quote: line,
+        /** Empty when nothing supports the claim yet. */
+        quote: z.string().trim().max(1000),
         confidence,
-        source: z.union([sourceUrl, z.object({ name: line, page: z.int().positive() })]),
+        /** Null when the claim has no source: flexible genres only, and never checked by the app. */
+        source: z.union([sourceUrl, z.object({ name: line, page: z.int().positive() }), z.null()]),
         verifiedBy: z.enum(["ai", "user", "unverified"]),
         disputed: z.boolean(),
       }),
     )
-    .min(1)
     .max(60),
   acts: z
     .array(
@@ -103,18 +107,19 @@ export const researchContentSchema = z.object({
   warnings: z.array(line).max(12),
 });
 export type ResearchContent = z.infer<typeof researchContentSchema>;
-export function durationRange(format: "explainer" | "short") {
-  return format === "short" ? ([30, 60] as const) : ([600, 840] as const);
+export function durationRange(shape: VideoShape) {
+  return videoSpec(shape).range;
 }
 /** The length rule as a note, never a block: the creator decides (PLAYBOOK section 12). */
-export function lengthNote(seconds: number, format: "explainer" | "short") {
-  const [min, max] = durationRange(format);
+export function lengthNote(seconds: number, shape: VideoShape) {
+  const spec = videoSpec(shape);
+  const [min, max] = spec.range;
   if (seconds >= min && seconds <= max) return null;
   const clock = (s: number) =>
     Math.floor(s / 60) + ":" + String(Math.round(s % 60)).padStart(2, "0");
-  return format === "short"
+  return spec.label === "Short"
     ? `This runs ${clock(seconds)}; a Short runs 30 to 60 seconds.`
-    : `This runs ${clock(seconds)}; the length rule is 10 to 14 minutes, filled with more story, never padding.`;
+    : `This runs ${clock(seconds)}; the length rule is ${min / 60} to ${max / 60} minutes, filled with more story, never padding.`;
 }
 export function totalSeconds({ acts }: Pick<ResearchContent, "acts">) {
   return acts.reduce((sum, a) => sum + a.seconds, 0);

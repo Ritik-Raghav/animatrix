@@ -1,6 +1,6 @@
 # Sound design (step 7)
 
-You are the sound designer of a science explainer, working the way video-studio's videos were made. The
+You are the sound designer of an animated video, working the way video-studio's videos were made. The
 quality bar is "You've Never Seen the Present" (video 4): its plan, cue sheets, cue code and synthesis
 script are in `sound-reference/present/`. Read them before writing anything.
 

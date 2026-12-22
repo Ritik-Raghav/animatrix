@@ -97,6 +97,8 @@
 
 **Purpose:** a workspace is one YouTube channel: its default rules, voice, style and length targets.
 
+**Built (23 December): the channel profile.** Settings → Channel holds what stays the same in every video: audience, house rules (one on each line), subscribe line, spelling, narration pace and the full-length explainer's range. Every writing, drawing and sound prompt reads the audience and house rules, with any saved lessons that apply to that step. An empty profile adds nothing. The app still shows no channel name.
+
 **Variations**
 
 - Create, rename, archive or delete a workspace.
@@ -108,14 +110,17 @@
 
 **Tests**
 
-| ID      | Level | Test                                                                                                                   |
-| ------- | ----- | ---------------------------------------------------------------------------------------------------------------------- |
-| F02-T01 | I     | A user cannot read or write another user's workspace (404, not 403)                                                    |
-| F02-T02 | U     | Length range is validated: min < max, 1–60 min                                                                         |
-| F02-T03 | I     | Changing the spelling variant re-runs spell-check on unlocked documents only                                           |
-| F02-T04 | I     | A viewer cannot approve a checkpoint (403); an editor can                                                              |
-| F02-T05 | E     | Onboarding wizard creates a workspace, brand kit and default providers in one flow, and can be resumed after a refresh |
-| F02-T06 | I     | Deleting a workspace with running jobs asks for confirmation, cancels the jobs, then deletes                           |
+| ID      | Level | Test                                                                                                                              |
+| ------- | ----- | --------------------------------------------------------------------------------------------------------------------------------- |
+| F02-T01 | I     | A user cannot read or write another user's workspace (404, not 403)                                                               |
+| F02-T02 | U     | Length range is validated: min < max, 1–60 min                                                                                    |
+| F02-T03 | I     | Changing the spelling variant re-runs spell-check on unlocked documents only                                                      |
+| F02-T04 | I     | A viewer cannot approve a checkpoint (403); an editor can                                                                         |
+| F02-T05 | E     | Onboarding wizard creates a workspace, brand kit and default providers in one flow, and can be resumed after a refresh            |
+| F02-T06 | I     | Deleting a workspace with running jobs asks for confirmation, cancels the jobs, then deletes                                      |
+| F02-T07 | U     | Each profile field is read on its own, so one bad value never hides the rest; a new workspace's profile is empty                  |
+| F02-T08 | U/I/E | A save touches only the channel's fields (voice and dictionary stay), clears a length with null and rejects a range back to front |
+| F02-T09 | U     | Every step's prompt carries the audience and house rules; the web search doesn't                                                  |
 
 ---
 
@@ -280,6 +285,8 @@ Every adapter converts its output to 48 kHz mono 16-bit WAV with ffmpeg, which t
 
 **Current frontend:** The Projects list searches titles, filters by status, step or updated month, and sorts by date or title. Select a video to inspect its frame, pipeline position and pending decisions, and **Open project**. Below 1280 px, the preview expands inside the list. Start a video opens the Home composer. Screen tests run these screens on the sample data (`animatrix:studio-source = sample`), so they never write to a developer's database.
 
+**Any kind of video (23 December).** A brief has a genre (Any topic, Science, Technology, History, Business, How-to, Story, Product), a tone (Curious, Documentary, Calm, Funny, Epic, Horror) and a length (Explainer 10–14 min, Mid-length 4–7 min, Brief 1–2 min, or a vertical Short). Home's composer has a menu for each and remembers the last choice in this browser. The genre decides how the video is told, researched and checked; the tone changes the words, the light and the sound, never the facts, the structure or the voice. Genre and tone can be changed from the project's header and apply to the steps run from then on; the length is fixed when the project starts. Projects made before this read as Science, Curious and Explainer, whose prompts are the studio's originals word for word (`packages/ai/src/prompts/golden`).
+
 **Purpose:** one project = one video. The board shows every step, its status and what needs the user.
 
 **Variations**
@@ -304,6 +311,7 @@ Every adapter converts its output to 48 kHz mono 16-bit WAV with ffmpeg, which t
 | F06-T05 | E     | Board updates live when a job finishes in another tab (SSE)                                                                                    |
 | F06-T06 | E     | Topic queue drag-and-drop reorder persists after a refresh; also works with the keyboard                                                       |
 | F06-T07 | I     | Pagination and filters return stable, correct pages                                                                                            |
+| F06-T08 | U/I   | A brief saved before genres reads as a curious science explainer; genre and tone can change, unknown ones are refused                          |
 
 ---
 
@@ -350,18 +358,22 @@ Every adapter converts its output to 48 kHz mono 16-bit WAV with ffmpeg, which t
 
 **Tests**
 
-| ID      | Level | Test                                                                                     |
-| ------- | ----- | ---------------------------------------------------------------------------------------- |
-| F08-T01 | C     | Output matches the `Pitch[]` schema for every supported model (fixtures)                 |
-| F08-T02 | U     | Pitches that duplicate an earlier video's topic (embedding similarity > 0.9) are flagged |
-| F08-T03 | I     | Requesting 5 pitches returns exactly 5; if the model returns 4, one more is generated    |
-| F08-T04 | E     | Generate → shortlist 2 → pick 1 → project created at step 1                              |
+| ID      | Level | Test                                                                                                        |
+| ------- | ----- | ----------------------------------------------------------------------------------------------------------- |
+| F08-T01 | C     | Output matches the `Pitch[]` schema for every supported model (fixtures)                                    |
+| F08-T02 | U     | Pitches that duplicate an earlier video's topic (embedding similarity > 0.9) are flagged                    |
+| F08-T03 | I     | Requesting 5 pitches returns exactly 5; if the model returns 4, one more is generated                       |
+| F08-T04 | E     | Generate → shortlist 2 → pick 1 → project created at step 1                                                 |
+| F08-T06 | U     | The composer sends the genre, tone and length chosen and remembers them, never the topic or a pasted script |
+| F08-T07 | U     | The science prompts are the studio's originals, word for word; no other genre's prompts mention science     |
 
 ---
 
 ## F09: Research and outline (step 1) (P0)
 
-**Purpose:** correct science. Every fact has a source.
+**Purpose:** correct facts. In a factual genre every fact has a source.
+
+**By genre (23 December).** Science, technology, history, business and general videos need something to read: search, a link, a PDF or **Your notes** (pasted text, quoted and checked like any source). A how-to, a story or a product video can be outlined from its pitch alone; each claim without a source is marked "No source yet", stays unverified and is counted in a warning until the creator checks it.
 
 **Built in M3b.** After choosing a pitch, click **Auto research** to search and draft with the signed-in Claude Code (Sonnet) or Codex (default) account on this computer. The selector starts on Claude Code and remembers your choice in this browser. Both calls use that account’s allowance with no API fallback. Links and PDFs can supplement the search.
 
@@ -393,6 +405,7 @@ The review table shows claims, values, quotations, links or PDF pages, confidenc
 | F09-T04 | U     | Each claim's source quote must actually appear in the fetched text (fuzzy match ≥ 0.85), or the fact is marked "unverified" |
 | F09-T05 | E     | Edit a fact, attach a new source, mark verified                                                                             |
 | F09-T06 | U/I/E | Auto research searches and drafts with the selected host account, remembers the choice and bypasses API models              |
+| F09-T07 | U/I/E | A story is outlined with no sources and its claims stay unverified; a factual genre asks for a link, a PDF, notes or search |
 
 ---
 
@@ -438,11 +451,12 @@ The review table shows claims, values, quotations, links or PDF pages, confidenc
 
 **Tests**
 
-| ID      | Level | Test                                                                                                |
-| ------- | ----- | --------------------------------------------------------------------------------------------------- |
-| F11-T01 | U     | Gap detector warns over 45 s and errors over 60 s without a surprise, including the ending          |
-| F11-T02 | U     | The hook's lines open the sheet and stay fixed through moves, splits and merges                     |
-| F11-T03 | I/E   | Reorder beats with mouse and keyboard; a sheet saves at any length but not with a changed cold open |
+| ID      | Level | Test                                                                                                   |
+| ------- | ----- | ------------------------------------------------------------------------------------------------------ |
+| F11-T01 | U     | Gap detector warns over 45 s and errors over 60 s without a surprise, including the ending             |
+| F11-T02 | U     | The hook's lines open the sheet and stay fixed through moves, splits and merges                        |
+| F11-T03 | I/E   | Reorder beats with mouse and keyboard; a sheet saves at any length but not with a changed cold open    |
+| F11-T04 | U     | The rhythm follows the genre: a how-to has no surprise gaps, a history counts turns and open questions |
 
 ---
 
@@ -481,6 +495,7 @@ The review table shows claims, values, quotations, links or PDF pages, confidenc
 | F12-T06 | E     | Typing updates lint results without lag; clicking a finding scrolls to the line                       |
 | F12-T07 | E     | AI "tighten" produces a diff; reject leaves the text unchanged                                        |
 | F12-T08 | U     | Line IDs stay stable when lines are inserted above (no re-numbering of approved lines)                |
+| F12-T09 | U     | The checks follow the genre and length; science keeps script_lint's rules and messages                |
 
 ---
 
@@ -731,6 +746,7 @@ Review each batch on its preview: add comments pinned to a moment, then **Reques
 | F20-T04 | V     | Thumbnail is exactly 1280×720 and < 2 MB; text is legible at 168×94 (contrast + size check)      |
 | F20-T05 | I     | ZIP contains video, captions, description, thumbnail and credits; checksums listed in a manifest |
 | F20-T06 | U     | Spell-check of titles, description, captions and thumbnail text in the workspace's variant       |
+| F20-T07 | U     | A video about AI may name it in the description, but never as how the video was made             |
 
 ---
 
@@ -900,7 +916,7 @@ Review each batch on its preview: add comments pinned to a moment, then **Reques
 
 ## F30: Standalone animation (P1)
 
-**Built (18 December).** The Animation page in the sidebar makes an animation without a project. The creator writes a script, picks a length (15 s to 2 min in one click, or any whole number of seconds from 5 to 300) and a shape (landscape 16:9 or portrait 9:16), and presses **Generate**. There's no narration, so the script's sentences share the length by word count, with a short breath between them, and each word gets an estimated time. The animator therefore times motion to words with `W`, `L` and `LE` exactly as in step 6, and a voice can be laid over it later. Generation uses the Animation step's model (Claude Code or Codex), kit, reference, sandbox and checks: the type check and layout audit, up to two revision rounds, then a quarter-size preview. **Render** makes the whole clip at 1080p or 4K with the final encoder settings, for download. Generating again takes an optional note on what to change; a changed script, length or shape tells the animator to rework the scenes. One job runs per animation at a time, and Cancel stops it within about 2 s. Jobs lists these runs by the animation's title.
+**Built (18 December).** The Animation page in the sidebar makes an animation without a project. The creator writes a script, picks a length (15 s to 2 min in one click, or any whole number of seconds from 5 to 300), a shape (landscape 16:9 or portrait 9:16) and a tone, and presses **Generate**. The script can be about anything. There's no narration, so the script's sentences share the length by word count, with a short breath between them, and each word gets an estimated time. The animator therefore times motion to words with `W`, `L` and `LE` exactly as in step 6, and a voice can be laid over it later. Generation uses the Animation step's model (Claude Code or Codex), kit, reference, sandbox and checks: the type check and layout audit, up to two revision rounds, then a quarter-size preview. **Render** makes the whole clip at 1080p or 4K with the final encoder settings, for download. Generating again takes an optional note on what to change; a changed script, length, shape or tone tells the animator to rework the scenes. One job runs per animation at a time, and Cancel stops it within about 2 s. Jobs lists these runs by the animation's title.
 
 **Purpose:** quick animations from a script alone, at the studio's quality bar, without the full pipeline.
 

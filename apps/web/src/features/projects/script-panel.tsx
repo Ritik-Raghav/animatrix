@@ -1,4 +1,5 @@
 import {
+  GENRES,
   insertScriptLine,
   fmt,
   lintScriptReport,
@@ -52,6 +53,8 @@ function Editor({
   const { findings: issues, stats } = lintScriptReport(draft, {
     settings,
     format: project.brief.format,
+    length: project.brief.length,
+    rules: GENRES[project.brief.genre].lint,
     misspelled: query.data?.words ?? [],
     properNouns: query.data?.properNouns ?? [],
   });

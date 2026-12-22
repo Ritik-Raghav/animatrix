@@ -1,6 +1,8 @@
 import {
   type AutoResearchProvider,
   autoResearchProviderSchema,
+  GENRES,
+  hasMaterial,
   researchContentSchema,
   researchInputSchema,
   sourceUrl,
@@ -38,6 +40,9 @@ function Sources({ project, step, action }: Props) {
   const autoBusy = action.isPending && Boolean(action.variables?.body.research?.autoProvider);
   const [pdfs, setPdfs] = useState<ResearchInput["pdfs"]>([]);
   const [links, setLinks] = useState("");
+  const [notes, setNotes] = useState("");
+  // A story, a how-to or a product video can be outlined from its pitch alone.
+  const optional = GENRES[project.brief.genre].research === "flexible";
   const [search, setSearch] = useState(false);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
@@ -53,10 +58,15 @@ function Sources({ project, step, action }: Props) {
           search: auto || search,
           urls,
           pdfs,
+          ...(notes.trim() ? { notes } : {}),
           ...(auto ? { autoProvider: account } : {}),
         });
         if (!parsed.success) {
-          setError("Use up to five public HTTP or HTTPS links, attach a PDF or turn on search.");
+          setError("Use up to five public HTTP or HTTPS links.");
+          return;
+        }
+        if (!optional && !hasMaterial(parsed.data)) {
+          setError("Add a link, a PDF or your notes, or turn on search.");
           return;
         }
         setError("");
@@ -100,7 +110,7 @@ function Sources({ project, step, action }: Props) {
         <p className="max-w-[68ch] text-13 text-text-2">
           {search
             ? "Turn off Gemini search to use your signed-in account."
-            : "Search the web and draft with your signed-in account. Uses your plan allowance with no API fallback. Links and PDFs below are optional."}
+            : "Search the web and draft with your signed-in account. Uses your plan allowance with no API fallback. Everything below is optional."}
         </p>
       </div>
       <label className="grid gap-1.5 type-label">
@@ -111,6 +121,17 @@ function Sources({ project, step, action }: Props) {
           value={links}
           placeholder="One article URL per line"
           onChange={(e) => setLinks(e.target.value)}
+        />
+      </label>
+      <label className="grid gap-1.5 type-label">
+        Your notes
+        <textarea
+          rows={3}
+          className={field}
+          value={notes}
+          maxLength={20000}
+          placeholder="A brief, a product page or a draft, used as a source"
+          onChange={(e) => setNotes(e.target.value)}
         />
       </label>
       {pdfs.map((p, i) => (
@@ -167,8 +188,10 @@ function Sources({ project, step, action }: Props) {
         </label>
       )}
       <p className="max-w-[68ch] text-13 text-text-2">
-        Draft manually with the model set for Research. Gemini search uses an extra API request and
-        may cost more.
+        {optional
+          ? "Draft with the model set for Research. Without sources, it works from the pitch and marks each claim for you to check."
+          : "Draft with the model set for Research."}{" "}
+        Gemini search uses an extra API request and may cost more.
       </p>
       {error && <Notice tone="error">{error}</Notice>}
       <Button
@@ -204,13 +227,13 @@ function FactEditor({
       className="grid gap-3 border-y border-rule py-4"
       onSubmit={(e) => {
         e.preventDefault();
-        const source = url.trim() || fact.source;
+        const source = url.trim() || (typeof fact.source === "string" ? null : fact.source);
         if (typeof source === "string" && !sourceUrl.safeParse(source).success) {
           setError("Enter a public HTTP or HTTPS link.");
           return;
         }
-        if (!draft.claim.trim() || !draft.quote.trim()) {
-          setError("Include a claim and a quotation.");
+        if (!draft.claim.trim() || (source && !draft.quote.trim())) {
+          setError(source ? "Include a claim and a quotation." : "Include a claim.");
           return;
         }
         const changed =
@@ -238,7 +261,7 @@ function FactEditor({
             className={field}
             rows={key === "value" ? 1 : 2}
             maxLength={key === "value" ? 250 : 1000}
-            required={key !== "value"}
+            required={key === "claim" || (key === "quote" && fact.source !== null)}
             value={draft[key]}
             onChange={(e) => {
               setDraft({ ...draft, [key]: e.target.value });
@@ -254,7 +277,9 @@ function FactEditor({
           className={field}
           required={typeof fact.source === "string"}
           placeholder={
-            typeof fact.source === "string" ? "" : fact.source.name + ", page " + fact.source.page
+            fact.source && typeof fact.source !== "string"
+              ? fact.source.name + ", page " + fact.source.page
+              : ""
           }
           value={url}
           onChange={(e) => {
@@ -304,9 +329,9 @@ function Review({
   content,
   step,
   action,
-  format,
+  brief,
 }: {
-  format: ProjectView["brief"]["format"];
+  brief: ProjectView["brief"];
   content: ResearchContent;
   step: StepView;
   action: Props["action"];
@@ -338,7 +363,7 @@ function Review({
         }
       />
     );
-  const length = lengthNote(totalSeconds(content), format);
+  const length = lengthNote(totalSeconds(content), brief);
   const story = [
     ["Idea", content.idea],
     ["Destination", content.destination],
@@ -378,10 +403,15 @@ function Review({
       <div>
         <h3 className="text-16 font-semibold">Facts</h3>
         <p className="mt-1 text-13 text-text-2">
-          A quote match checks the wording. Review whether it supports the claim.
+          {content.facts.length
+            ? "A quote match checks the wording. Review whether it supports the claim."
+            : "None: this one is invented from start to finish."}
         </p>
       </div>
-      <table className="w-full table-fixed border-y border-rule text-left text-14">
+      <table
+        hidden={!content.facts.length}
+        className="w-full table-fixed border-y border-rule text-left text-14"
+      >
         <thead className="hidden text-13 text-text-2 sm:table-header-group">
           <tr>
             <th className="w-[36%] py-2 font-medium">Claim and value</th>
@@ -397,9 +427,11 @@ function Review({
                 <p className="mt-1 tabular-nums text-text-2">{f.value}</p>
               </td>
               <td className="pr-3 sm:py-4">
-                <q>{f.quote}</q>
-                <p className="mt-1 text-13 text-text-2">
-                  {typeof f.source === "string" ? (
+                {f.quote && <q>{f.quote}</q>}
+                <p className={cn("text-13 text-text-2", f.quote && "mt-1")}>
+                  {f.source === null ? (
+                    "No source yet"
+                  ) : typeof f.source === "string" ? (
                     <a
                       className="text-blue hover:underline"
                       href={f.source}
@@ -494,7 +526,7 @@ export function ResearchPanel(props: Props & { onOpen: (kind: StepKind) => void 
           step={step}
           action={action}
           content={parsed.data}
-          format={project.brief.format}
+          brief={project.brief}
         />
       ) : step.current ? (
         <Notice tone="error">

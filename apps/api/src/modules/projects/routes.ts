@@ -49,6 +49,9 @@ import {
   STEPS,
   stepActionBodySchema,
   updateProjectBodySchema,
+  GENRES,
+  hasMaterial,
+  projectBriefSchema,
   hooksContentSchema,
   beatsContentSchema,
   opensWithHook,
@@ -338,7 +341,8 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
   router.post("/workspaces/:workspaceId/projects", async (req, res) => {
     const workspaceId = workspaceOf(req);
     const body = createProjectBodySchema.parse(req.body);
-    const brief = { topic: body.topic, hook: body.pitch?.hook ?? body.hook, format: body.format };
+    const { topic, format, genre, tone, length } = body;
+    const brief = { topic, hook: body.pitch?.hook ?? body.hook, format, genre, tone, length };
     const title = (body.pitch?.title ?? body.topic).slice(0, 120);
     const id = await db.$transaction(async (tx) => {
       if (body.topicItemId) {
@@ -415,8 +419,15 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
   router.patch("/workspaces/:workspaceId/projects/:projectId", async (req, res) => {
     const workspaceId = workspaceOf(req);
     const row = await project(workspaceId, req.params.projectId);
-    const body = updateProjectBodySchema.parse(req.body);
-    await db.project.update({ where: { id: row.id }, data: body });
+    const { direction, ...body } = updateProjectBodySchema.parse(req.body);
+    const brief = projectBriefSchema.safeParse(row.brief).data;
+    await db.project.update({
+      where: { id: row.id },
+      data: {
+        ...body,
+        ...(direction && brief ? { brief: { ...brief, ...direction } } : {}),
+      },
+    });
     void publish(workspaceId, { type: "project", projectId: row.id });
     res.json(await reply(workspaceId, row.id));
   });
@@ -574,8 +585,12 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
       if (!chain.length)
         throw HttpError.conflict(`Choose a model for ${LABEL[stage]} on AI providers first.`);
       if (kind === "research") {
-        if (!body.research) throw HttpError.validation([], "Add research sources first.");
-        if (body.research.search && chain[0]?.providerCredential.provider !== "gemini")
+        // A factual genre needs something to read; a story, how-to or product video can start from
+        // the pitch alone.
+        const { genre } = projectBriefSchema.parse(row.brief);
+        if (GENRES[genre].research === "sourced" && !(body.research && hasMaterial(body.research)))
+          throw HttpError.validation([], "Add a link, a PDF or your notes, or turn on search.");
+        if (body.research?.search && chain[0]?.providerCredential.provider !== "gemini")
           throw HttpError.conflict(
             "Web search needs a Gemini API model first in Research. Or turn search off and supply links or PDFs.",
           );
@@ -814,7 +829,9 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
     res.setHeader("Cache-Control", "private, no-store");
     if (/^cover-[0-2]\.jpg$/.test(file)) {
       res.type("image/jpeg");
-      return streamKit(res, { cover: kit.thumbnails[Number(file[6])] });
+      return streamKit(res, {
+        cover: { ...kit.thumbnails[Number(file[6])], backdrop: kit.backdrop },
+      });
     }
     if (file === "captions.en.srt" || file === "captions.en.vtt")
       return res.attachment(file).send(Buffer.from(files[file]));
@@ -827,7 +844,7 @@ export function projectsRouter(deps: ProjectRouteDeps): Router {
     res.attachment("publishing-kit.zip");
     return streamKit(res, {
       files,
-      covers: kit.thumbnails,
+      covers: kit.thumbnails.map((t) => ({ ...t, backdrop: kit.backdrop })),
       index: kit.thumbnailIndex,
       master: deps.storage.path(key),
     });

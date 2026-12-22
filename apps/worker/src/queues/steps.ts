@@ -125,7 +125,7 @@ export async function runStep(deps: StepRunDeps, data: StepData, queueSignal: Ab
             : data.step === "scenes"
               ? await generateAnimation(deps, data, brief, signal, progress)
               : data.step === "styleframes"
-                ? await generateFrames(deps, data, brief.format === "short", signal, progress)
+                ? await generateFrames(deps, data, brief, signal, progress)
                 : data.step === "script"
                   ? await generateScript(deps, data, brief, signal, progress)
                   : data.step === "hooks" || data.step === "beats"
@@ -298,6 +298,9 @@ async function writePitches(
       input: {
         topic: topicFor(brief, data.note, earlier),
         format: brief.format,
+        genre: brief.genre,
+        tone: brief.tone,
+        length: brief.length,
         count,
       },
     },

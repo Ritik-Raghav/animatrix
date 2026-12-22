@@ -331,7 +331,8 @@ Each cloud model entry has: context window, max output, price per million tokens
 
 ### 7.3 Prompts
 
-- Prompts live in `packages/ai/prompts/<stage>.ts` as typed functions: `(input: ScriptPromptInput) => Messages`. They're versioned (`promptVersion` is stored on each `ArtefactVersion`) so outputs can be traced back.
+- **Genre, tone and channel (23 December):** `packages/shared/src/direction.ts` defines the genres (labels, hook types, research mode, linter rules from `lint-rules.ts`), tones and lengths (`videoSpec`: range, end screen, hook, stops, batches). `packages/ai/src/prompts/genres.ts` holds the words each genre puts in the stage templates and `tones.ts` the mood added after them. The worker's `directionFor` joins the brief, the channel profile and the lessons for a step. Science must stay the studio's original text: `science.test.ts` compares it with `golden/science.json`.
+- Prompts live in `packages/ai/src/prompts/<stage>.ts` as typed functions: `(input: ScriptPromptInput) => Messages`. They're versioned (`promptVersion` is stored on each `ArtefactVersion`) so outputs can be traced back.
 - Every prompt gets the workspace **house rules** and **lessons**.
 - **Untrusted text** (fetched pages, PDFs, uploads) is wrapped in clearly delimited data blocks, and the system prompt tells the model to treat it as data only (`F04-T13`).
 

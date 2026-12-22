@@ -1,5 +1,7 @@
 import { z } from "zod";
-import { JOBS, lintScriptReport, OUTRO_SECONDS, SURPRISE_ERR, SURPRISE_WARN } from "./script-lint";
+import { GENRES, videoSpec, type Genre, type VideoShape } from "./direction";
+import { SCIENCE_RULES, type LintRules } from "./lint-rules";
+import { JOBS, lintScriptReport } from "./script-lint";
 import { scriptSettings } from "./script";
 
 /*
@@ -11,20 +13,12 @@ import { scriptSettings } from "./script";
 export type Job = (typeof JOBS)[number];
 
 /** Section 12's five kinds of hook: "5 genuinely different hooks, not 5 wordings of one". */
-export const HOOK_TYPES = [
-  "paradox",
-  "you scenario",
-  "impossible number",
-  "visual demonstration",
-  "wrong obvious answer",
-] as const;
-export const HOOK_TYPE_LABEL: Record<string, string> = {
-  paradox: "The paradox",
-  "you scenario": "The “you” scenario",
-  "impossible number": "The impossible number",
-  "visual demonstration": "The visual demonstration",
-  "wrong obvious answer": "The question with a wrong obvious answer",
-};
+export const HOOK_TYPES = GENRES.science.hooks.map((h) => h.type);
+/** What a hook's type is called: the genre's own words first, then any genre that has it. */
+export function hookLabel(type: string, genre: Genre = "science") {
+  const named = (g: Genre) => GENRES[g].hooks.find((h) => h.type === type)?.label;
+  return named(genre) ?? (Object.keys(GENRES) as Genre[]).map(named).find(Boolean) ?? type;
+}
 
 const jobs = z.array(z.enum(JOBS));
 const draftHookLine = z.object({
@@ -33,13 +27,18 @@ const draftHookLine = z.object({
   jobs: jobs.describe("The line's jobs"),
 });
 const draftHook = z.object({
-  type: z.enum(HOOK_TYPES),
+  type: z.string(),
   promise: z.string().describe("What the title and thumbnail promise"),
   lines: z.array(draftHookLine).describe("The cold open, 3 to 6 lines, about 20 to 30 seconds"),
   why: z.string().describe("Why it works, in a sentence or two"),
   risk: z.string().describe("Its main risk, in a sentence"),
 });
-export const hookDraftSchema = z.object({ hooks: z.array(draftHook) });
+/** What the hook lab returns: one cold open of each of the genre's five types. */
+export function hookDraftFor(genre: Genre) {
+  const types = GENRES[genre].hooks.map((h) => h.type) as [string, ...string[]];
+  return z.object({ hooks: z.array(draftHook.extend({ type: z.enum(types) })) });
+}
+export const hookDraftSchema = hookDraftFor("science");
 
 const text = z.string().trim().min(1).max(400);
 const detail = z.string().trim().min(1).max(1500);
@@ -94,10 +93,11 @@ export function hookScript(hook: Hook) {
 }
 
 /** script_lint on one hook: findings by line number (0 for the whole hook) and its timing. */
-export function lintHook(hook: Hook, wpm: number, format: "explainer" | "short") {
+export function lintHook(hook: Hook, wpm: number, shape: VideoShape, rules?: LintRules) {
   const { findings, stats } = lintScriptReport(hookScript(hook), {
     settings: scriptSettings({ wordsPerMinute: wpm }),
-    format,
+    ...(typeof shape === "string" ? { format: shape } : shape),
+    rules,
     checkLength: false,
   });
   return {
@@ -208,20 +208,24 @@ export function opensWithHook(beats: Beat[], hook: Hook) {
 }
 
 /**
- * Surprises over time, as script_lint counts them: a gap over 45 s is a warning and over 60 s an
- * error ("a surprise every 30–45 s, never more than 60 s apart").
+ * What keeps viewers, over time, as script_lint counts it. For science that's surprises: a gap
+ * over 45 s is a warning and over 60 s an error ("a surprise every 30–45 s, never more than 60 s
+ * apart"). A genre without such a rhythm (a how-to) has no gaps.
  */
-export function pacing(beats: Pick<Beat, "jobs" | "seconds">[]) {
+export function pacing(
+  beats: Pick<Beat, "jobs" | "seconds">[],
+  { pulse }: Pick<LintRules, "pulse"> = SCIENCE_RULES,
+) {
   let total = 0,
     last = 0;
   const gaps: { start: number; end: number; severity: "warning" | "error" }[] = [];
   const gap = (start: number, end: number) => {
-    if (end - start > SURPRISE_WARN)
-      gaps.push({ start, end, severity: end - start > SURPRISE_ERR ? "error" : "warning" });
+    if (pulse && end - start > pulse.warn)
+      gaps.push({ start, end, severity: end - start > pulse.error ? "error" : "warning" });
   };
   const starts = beats.map((b) => {
     const start = total;
-    if (isSurprise(b)) {
+    if (b.jobs.some((j) => pulse?.jobs.includes(j))) {
       gap(last, start);
       last = start;
     }
@@ -233,8 +237,8 @@ export function pacing(beats: Pick<Beat, "jobs" | "seconds">[]) {
 }
 
 /** The estimated finished length: the beats plus the end screen (a Short has none). */
-export function finalSeconds(total: number, format: "explainer" | "short") {
-  return total + (format === "explainer" ? OUTRO_SECONDS : 0);
+export function finalSeconds(total: number, shape: VideoShape) {
+  return total + videoSpec(shape).endScreen;
 }
 
 export function moveBeat(beats: Beat[], from: number, to: number) {

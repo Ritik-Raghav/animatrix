@@ -3,6 +3,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { RadioGroup } from "radix-ui";
 import { Page, PageHeader } from "@/components/page";
 import { Kbd } from "@/components/ui/kbd";
+import { ChannelSettings } from "@/features/channel/channel-settings";
 import { NotificationSettings } from "@/features/notifications/notification-settings";
 import { cn } from "@/lib/cn";
 import { isMac } from "@/lib/use-hotkey";
@@ -79,8 +80,13 @@ function SettingsPage() {
 
   return (
     <Page>
-      <PageHeader title="Settings" description="Preferences for this browser." />
+      <PageHeader
+        title="Settings"
+        description="Your channel, and how the studio looks and alerts you in this browser."
+      />
       <div className="grid max-w-3xl gap-12">
+        <ChannelSettings />
+
         <section aria-labelledby="theme-h">
           <h2 id="theme-h" className="type-heading">
             Theme

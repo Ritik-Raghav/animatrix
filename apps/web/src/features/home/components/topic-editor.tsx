@@ -72,7 +72,7 @@ export function TopicEditor({
                   setTitle(e.target.value);
                   if (e.target.value.trim()) setInvalid(false);
                 }}
-                placeholder="Why does ice float?"
+                placeholder="Why do we shake hands?"
               />
             </label>
             {invalid && (

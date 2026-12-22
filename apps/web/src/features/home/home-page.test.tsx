@@ -6,11 +6,13 @@ import { renderWithApp, mockFetchJson } from "@/test/render";
 import { HomePage } from "./home-page";
 import { SAMPLE_OVERVIEW, sampleStudioService } from "./sample-studio-service";
 
-async function chooseFormat(user: ReturnType<typeof userEvent.setup>, name: RegExp) {
-  (await screen.findByRole("button", { name: /^Format:/ })).focus();
+async function choose(user: ReturnType<typeof userEvent.setup>, menu: RegExp, name: RegExp) {
+  (await screen.findByRole("button", { name: menu })).focus();
   await user.keyboard("{Enter}");
   await user.click(await screen.findByRole("menuitemradio", { name }));
 }
+const chooseFormat = (user: ReturnType<typeof userEvent.setup>, name: RegExp) =>
+  choose(user, /^Format:/, name);
 
 function renderHome() {
   return renderWithApp(
@@ -156,6 +158,36 @@ describe("Home sample interactions", () => {
   });
 });
 
+it("F08-T06: sends the genre, tone and length chosen, and remembers them without the topic", async () => {
+  const start = vi.spyOn(globalThis, "fetch").mockImplementation(() => Promise.reject(new Error("Offline"))); // prettier-ignore
+  try {
+    const user = userEvent.setup();
+    renderHome();
+    const field = await screen.findByLabelText("Video topic");
+    expect(field).toHaveAttribute("placeholder", "Why do we shake hands?");
+    await choose(user, /^Genre:/, /^Technology/);
+    await choose(user, /^Tone:/, /^Horror/);
+    await chooseFormat(user, /^Brief, 1–2 min/);
+    expect(field).toHaveAttribute("placeholder", "What happens when you send a message?");
+    await user.type(field, "Why managed databases cost so much");
+    await user.click(screen.getByRole("button", { name: "Draft pitches" }));
+    const body: unknown = JSON.parse(String(start.mock.calls[0]![1]!.body));
+    expect(body).toEqual({
+      topic: "Why managed databases cost so much",
+      format: "explainer",
+      length: "brief",
+      genre: "technology",
+      tone: "horror",
+      count: 3,
+    });
+    const kept = localStorage.getItem("animatrix:direction")!;
+    expect(JSON.parse(kept)).toEqual({ format: "explainer", length: "brief", genre: "technology", tone: "horror" }); // prettier-ignore
+  } finally {
+    start.mockRestore();
+    localStorage.clear();
+  }
+});
+
 it("F28-T02: blocks repeat submissions and preserves the chosen format after failure", async () => {
   const pending = Promise.withResolvers<Response>();
   const start = vi.spyOn(globalThis, "fetch").mockReturnValue(pending.promise);
@@ -173,7 +205,14 @@ it("F28-T02: blocks repeat submissions and preserves the chosen format after fai
     expect(start).toHaveBeenCalledWith(
       "/api/v1/workspaces/current/sample-pitch",
       expect.objectContaining({
-        body: JSON.stringify({ topic: "A question", format: "short", count: 3 }),
+        body: JSON.stringify({
+          topic: "A question",
+          format: "short",
+          length: "full",
+          genre: "general",
+          tone: "curious",
+          count: 3,
+        }),
       }),
     );
     pending.reject(new Error("Offline"));

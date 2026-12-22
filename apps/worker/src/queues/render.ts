@@ -102,7 +102,7 @@ export async function generateRender(
   const edit = animationSchema.parse(animation.content),
     audio = soundSchema.parse(sound.content);
   const timeline = timelineSchema.parse(timing.content);
-  const clock = videoClock(timeline, brief.format);
+  const clock = videoClock(timeline, brief);
   if (
     edit.totalFrames !== clock.totalFrames ||
     edit.timingId !== timing.id ||
@@ -142,7 +142,7 @@ export async function generateRender(
           dir,
           clock,
           format: brief.format,
-          batches: animationBatches(clock, brief.format),
+          batches: animationBatches(clock, brief),
           brief: {},
           task: "Render",
           narration: store.path(

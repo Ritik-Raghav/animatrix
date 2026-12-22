@@ -6,6 +6,7 @@ import {
   scriptSettingsSchema,
   scriptContentSchema,
   lintScript,
+  GENRES,
   projectBriefSchema,
   type ScriptSettings,
 } from "@animatrix/shared";
@@ -87,9 +88,12 @@ export async function checkApproval(
   const script = scriptContentSchema.parse(content);
   const settings = await settingsOf(db, workspaceId);
   const texts = script.lines.map((l) => l.text);
+  const { format, length, genre } = projectBriefSchema.parse(row.brief);
   const findings = lintScript(script, {
     settings,
-    format: projectBriefSchema.parse(row.brief).format,
+    format,
+    length,
+    rules: GENRES[genre].lint,
     misspelled: await spelling(texts, settings),
     properNouns: await properNouns(texts, settings),
   });

@@ -80,7 +80,9 @@ export function toProjectView(row: ProjectRow): ProjectView {
     slug: row.slug,
     mode: row.mode,
     status: row.status,
-    brief: brief.success ? brief.data : { topic: row.title, hook: "", format: "explainer" },
+    brief: brief.success
+      ? brief.data
+      : projectBriefSchema.parse({ topic: row.title.padEnd(3, ".") }),
     currentStep: currentStep(steps),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

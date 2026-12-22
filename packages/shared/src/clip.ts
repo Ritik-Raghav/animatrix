@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { jobErrorSchema } from "./ai";
 import { issueSchema, type BatchRange, type VideoClock } from "./animation";
+import { TONE_IDS } from "./direction";
 import { wordCount } from "./script";
 import { studioFrame, studioProfile } from "./studio";
 
@@ -115,19 +116,22 @@ const secondsField = z
   .min(CLIP_SECONDS.min, `Make it at least ${CLIP_SECONDS.min} seconds.`)
   .max(CLIP_SECONDS.max, `Keep it to ${CLIP_SECONDS.max / 60} minutes or less.`);
 
+const toneField = z.enum(TONE_IDS);
 export const createClipBodySchema = z.object({
   title: z.string().trim().max(120).optional(),
   script: scriptField,
   seconds: secondsField,
   format: clipFormatSchema,
+  tone: toneField.default("curious"),
 });
-export type CreateClipBody = z.infer<typeof createClipBodySchema>;
+export type CreateClipBody = z.input<typeof createClipBodySchema>;
 
 /** Generate again, optionally with a new script, length or shape and a note on what to change. */
 export const generateClipBodySchema = z.object({
   script: scriptField.optional(),
   seconds: secondsField.optional(),
   format: clipFormatSchema.optional(),
+  tone: toneField.optional(),
   note: z.string().trim().max(2000).optional(),
 });
 export type GenerateClipBody = z.infer<typeof generateClipBodySchema>;
@@ -136,11 +140,18 @@ export const renderClipBodySchema = z.object({ quality: z.enum(CLIP_QUALITIES) }
 
 /** What the clip's generations and renders produced, kept on the clip. */
 export const clipContentSchema = z.object({
+  /** The mood the animator draws in. */
+  tone: toneField.default("curious"),
   /** Storage key of the quarter-size preview. */
   preview: z.string().nullable().default(null),
   /** The settings the preview was made from, to tell when it's out of date. */
   madeFrom: z
-    .object({ script: z.string(), seconds: z.number(), format: clipFormatSchema })
+    .object({
+      script: z.string(),
+      seconds: z.number(),
+      format: clipFormatSchema,
+      tone: toneField.default("curious"),
+    })
     .nullable()
     .default(null),
   renders: z
@@ -179,6 +190,7 @@ export const clipViewSchema = z.object({
   script: z.string(),
   seconds: z.number().int(),
   format: clipFormatSchema,
+  tone: toneField,
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
   /** Media URLs, relative to the API. */
@@ -193,7 +205,7 @@ export const clipViewSchema = z.object({
       at: z.iso.datetime(),
     }),
   ),
-  /** True when the script, length or shape changed after the preview was made. */
+  /** True when the script, length, shape or tone changed after the preview was made. */
   outOfDate: z.boolean(),
   summary: z.string(),
   warnings: z.array(z.string()),

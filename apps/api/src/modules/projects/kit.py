@@ -18,10 +18,11 @@ def cover(spec):
         strength = (x / 2560) ** 2
         draw.line((x, 0, x, 1440), tuple(int(a * .23 + b * strength * .55)
                                            for a, b in zip(sky, accent)))
-    rng = random.Random(14)
-    for _ in range(155):
-        x, y = rng.randrange(1150, 2550), rng.randrange(1440)
-        draw.ellipse((x, y, x+4, y+4), fill="white")
+    if spec.get("backdrop", "stars") == "stars":
+        rng = random.Random(14)
+        for _ in range(155):
+            x, y = rng.randrange(1150, 2550), rng.randrange(1440)
+            draw.ellipse((x, y, x+4, y+4), fill="white")
     for shape in spec["shapes"]:
         coords = shape["points"]
         points = [(1160 + round(x * 1.9), 34 + round(y * 1.8))

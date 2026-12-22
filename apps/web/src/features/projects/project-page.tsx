@@ -1,10 +1,17 @@
-import { STEPS, type ProjectView, type StepKind, type StepView } from "@animatrix/shared";
+import {
+  STEPS,
+  videoSpec,
+  type ProjectView,
+  type StepKind,
+  type StepView,
+} from "@animatrix/shared";
 import { freedNote } from "@/lib/disk";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, MoreHorizontal } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
+import { GenreMenu, ToneMenu } from "@/components/direction-menus";
 import { Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import {
@@ -212,6 +219,34 @@ function ProjectMenu({ project }: { project: ProjectView }) {
   );
 }
 
+/** The video's genre and tone. A change applies to the steps run from now on. */
+function DirectionRow({ project }: { project: ProjectView }) {
+  const update = useUpdateProject(project.id);
+  const save = (direction: Partial<Pick<ProjectView["brief"], "genre" | "tone">>) =>
+    update.mutate(
+      { direction },
+      {
+        onSuccess: () =>
+          toast("Direction changed", { description: "The next step you run follows it." }),
+        onError: (err) => toast.error("It wasn’t changed", { description: err.message }),
+      },
+    );
+  return (
+    <div className="-ml-2 mt-1.5 flex flex-wrap gap-1">
+      <GenreMenu
+        value={project.brief.genre}
+        onChange={(genre) => save({ genre })}
+        disabled={update.isPending}
+      />
+      <ToneMenu
+        value={project.brief.tone}
+        onChange={(tone) => save({ tone })}
+        disabled={update.isPending}
+      />
+    </div>
+  );
+}
+
 /**
  * One video (F06): the pipeline down the side, the open step's work beside it. Drafts wait
  * for the creator at every checkpoint (F07).
@@ -282,7 +317,7 @@ export function ProjectPage({
                 {project.brief.topic}
               </p>
               <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-13 text-text-2">
-                <span>{project.brief.format === "short" ? "Short" : "Explainer"}</span>
+                <span>{videoSpec(project.brief).label}</span>
                 <span>
                   Started{" "}
                   {new Date(project.createdAt).toLocaleDateString("en-GB", {
@@ -292,6 +327,7 @@ export function ProjectPage({
                 </span>
                 {project.status === "archived" && <span className="text-text">Archived</span>}
               </p>
+              <DirectionRow project={project} />
             </div>
             <ProjectMenu project={project} />
           </header>

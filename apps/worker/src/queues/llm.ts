@@ -19,6 +19,8 @@ import type { Database } from "@animatrix/db";
 import {
   llmJobDataSchema,
   type AiStage,
+  type Direction,
+  type VideoFormat,
   STEPS,
   readStageChain,
   pitchProblems,
@@ -29,6 +31,7 @@ import {
 } from "@animatrix/shared";
 import { UnrecoverableError, type Job } from "bullmq";
 import type { Logger } from "pino";
+import { directionFor } from "../direction";
 import { checkInstalledModel, pullModel } from "./local";
 import { runStep, type StepRunDeps } from "./steps";
 import { runClip } from "./clip";
@@ -93,15 +96,15 @@ export async function generatePitches(
     allowCli?: true | undefined;
     input: {
       topic: string;
-      format: "explainer" | "short";
       count?: number | undefined;
-    };
+    } & Direction & { format: VideoFormat };
   },
   signal: AbortSignal,
 ): Promise<SamplePitchResult> {
   const chain = await stageChain(deps, data, "pitches");
-  const count = data.input.count ?? 1;
-  const prompt = pitchesPrompt({ ...data.input, count });
+  const { topic, count = 1, ...brief } = data.input;
+  const { direction } = await directionFor(deps.db, data.workspaceId, brief, "pitches");
+  const prompt = pitchesPrompt({ ...direction, topic, count });
   const started = performance.now();
   const { result, link, attempts } = await runWithFallback(
     chain,
@@ -132,7 +135,7 @@ export async function generatePitches(
     durationMs: Math.round(performance.now() - started),
     repaired: result.repaired,
     promptVersion: PITCHES_PROMPT_VERSION,
-    warnings: pitchProblems(result.data, count, data.input.format),
+    warnings: pitchProblems(result.data, count, brief),
   };
 }
 

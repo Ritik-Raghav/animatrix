@@ -52,16 +52,16 @@ export function ClipsPage() {
     <Page className="max-w-[1024px]">
       <PageHeader
         title="Animation"
-        description="Write a script, choose how long it runs and its shape. The animator draws it in Remotion with the studio's kit and checks; render it when the preview looks right."
+        description="Write a script on any subject, then choose its length, shape and tone. The animator draws it in Remotion with the studio's kit and checks; render it when the preview looks right."
       />
       <ClipComposer
-        initial={{ script: "", seconds: 30, format: "explainer" }}
+        initial={{ script: "", seconds: 30, format: "explainer", tone: "curious" }}
         submitLabel="Generate"
         busy={create.isPending}
         error={create.error?.message ?? null}
-        onSubmit={({ script, seconds, format }) =>
+        onSubmit={({ script, seconds, format, tone }) =>
           create.mutate(
-            { script, seconds, format },
+            { script, seconds, format, tone },
             {
               onSuccess: (clip) =>
                 void navigate({ to: "/animation/$clipId", params: { clipId: clip.id } }),

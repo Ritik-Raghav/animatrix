@@ -2,12 +2,16 @@
  * The script linter: a direct port of video-studio's `tools/script_lint.py` (PLAYBOOK section
  * 12), with the same rules, thresholds, severities and messages. Errors break a rule and the
  * writer fixes them before showing the script; warnings need judgement: fix them or say why not.
- * Neither blocks the creator's approval: they approve or edit, and the script locks.
+ * Neither blocks the creator's approval: they approve or edit, and the script locks. The rules
+ * that depend on the kind of video come from `lint-rules.ts`; without them it checks as science.
  */
+import { videoSpec, type VideoLength } from "./direction";
+import { JOBS, SCIENCE_RULES, type LintRules } from "./lint-rules";
 import type { ScriptContent, ScriptSettings } from "./script";
 
-// ─── thresholds (PLAYBOOK section 12) ──────────────────────────────────────
-export const HOOK_CLAIM_BY = 5.0; // the first surprise starts by this time (s)
+export { JOBS } from "./lint-rules";
+
+// ─── thresholds that hold for every genre (PLAYBOOK section 12) ──────────────────────────────────────
 export const HOOK_END_BY = 30.0; // the cold open ends (title card) by this time
 export const HOOK_CLEAN_UNTIL = 30.0; // no years, names, definitions or throat-clearing before this
 export const SURPRISE_WARN = 45.0;
@@ -17,21 +21,11 @@ export const SENT_ERR = 30;
 export const AVG_SENT_WARN = 16.0;
 export const OUTRO_SECONDS = 20.0; // brand end screen after the last line
 export const NAMES_WINDOW = 180.0;
-export const NAMES_MAX = 3;
 export const LINE_GAP = 0.35;
 export const SECTION_GAP = 0.9;
 export const DEFAULT_WPM = 152;
 export const STING_SECONDS = 1.0; // the title card
 
-export const JOBS = [
-  "surprise",
-  "question",
-  "answer",
-  "stakes",
-  "smile",
-  "promise",
-  "payoff",
-] as const;
 const JOB_SET = new Set<string>(JOBS);
 const LOOP_JOBS = new Set(["question", "promise", "stakes"]);
 
@@ -121,6 +115,9 @@ export type Finding = {
 export type ScriptContext = {
   settings: ScriptSettings;
   format: "short" | "explainer";
+  length?: VideoLength | undefined;
+  /** The genre's rules (`GENRES[genre].lint`); science when left out. */
+  rules?: LintRules | undefined;
   /** Words the spell-checker doesn't know (spellcheck.py's findings). */
   misspelled?: string[];
   /** Words the dictionary knows only with a capital: sentence-initial names count only if listed. */
@@ -141,6 +138,7 @@ export type ScriptStats = {
   final: number;
   avg: number;
   surprises: number;
+  /** When the hook's claim starts: the genre says which jobs count (science: a surprise). */
   firstSurprise: number | null;
   maxGap: number | null;
   hookEnd: number;
@@ -337,6 +335,10 @@ export function lintScriptReport(
   ctx: ScriptContext,
 ): { findings: Finding[]; stats: ScriptStats } {
   const wpm = ctx.settings.wordsPerMinute || DEFAULT_WPM;
+  const rules = ctx.rules ?? SCIENCE_RULES;
+  const spec = videoSpec(ctx);
+  const hookEndBy = Math.min(HOOK_END_BY, spec.hookEnd);
+  const hookCleanUntil = Math.min(HOOK_CLEAN_UNTIL, spec.hookEnd);
   const { sections, lines: L } = parse(content);
   applyTiming(L, wpm);
   const findings: Finding[] = [];
@@ -357,10 +359,14 @@ export function lintScriptReport(
       time,
       ...(word ? { word } : {}),
     });
-  const range =
-    ctx.format === "explainer"
-      ? ([60 * (ctx.settings.minMinutes ?? 10), 60 * (ctx.settings.maxMinutes ?? 14)] as const)
-      : ([30, 60] as const);
+  // The workspace's own length range replaces the full-length rule only.
+  const own = ctx.format === "explainer" && (ctx.length ?? "full") === "full";
+  const range = own
+    ? ([
+        60 * (ctx.settings.minMinutes ?? spec.range[0] / 60),
+        60 * (ctx.settings.maxMinutes ?? spec.range[1] / 60),
+      ] as const)
+    : spec.range;
 
   const newFormat = L.some((l) => l.hasJob);
   const end = L.length ? L.at(-1)!.start + L.at(-1)!.dur : 0;
@@ -402,29 +408,37 @@ export function lintScriptReport(
       "add **Promise:** to the header (what the title and thumbnail promise)",
     );
 
-  // ---- surprises and the hook ----
+  // ---- the claim, and what keeps viewers after it ----
   const surprises = L.filter((l) => l.jobs.includes("surprise"));
-  if (surprises.length) {
-    if (surprises[0]!.start > HOOK_CLAIM_BY)
-      add("error", surprises[0]!.start, surprises[0]!.id, "HOOK-LATE",
-        `first surprise starts at ${fmt(surprises[0]!.start)} (rule: by ${fmt(HOOK_CLAIM_BY)})`); // prettier-ignore
-    for (let i = 0; i + 1 < surprises.length; i++) {
-      const a = surprises[i]!;
-      const b = surprises[i + 1]!;
+  const { claim, pulse } = rules;
+  const has = (l: Line, jobs: readonly string[]) => l.jobs.some((j) => jobs.includes(j));
+  const first = L.find((l) => has(l, claim.jobs));
+  if (first) {
+    if (first.start > claim.by)
+      add("error", first.start, first.id, "HOOK-LATE",
+        `first ${claim.word} starts at ${fmt(first.start)} (rule: by ${fmt(claim.by)})`); // prettier-ignore
+  } else if (newFormat)
+    add("error", 0, "", rules === SCIENCE_RULES ? "NO-SURPRISES" : "NO-CLAIM",
+      `no line is tagged ${claim.jobs.join(", ").replace(/, ([^,]*)$/, " or $1")}`); // prettier-ignore
+  if (pulse) {
+    const beats = L.filter((l) => has(l, pulse.jobs));
+    for (let i = 0; i + 1 < beats.length; i++) {
+      const a = beats[i]!;
+      const b = beats[i + 1]!;
       const gap = b.start - a.start;
-      if (gap > SURPRISE_WARN)
-        add(gap > SURPRISE_ERR ? "error" : "warning", a.start, a.id, "SURPRISE-GAP",
-          `${gap.toFixed(0)} s until the next surprise (line ${L.indexOf(b) + 1}) (rule: every 30-45 s, never over 60)`); // prettier-ignore
+      if (gap > pulse.warn)
+        add(gap > pulse.error ? "error" : "warning", a.start, a.id, rules === SCIENCE_RULES ? "SURPRISE-GAP" : "PULSE-GAP",
+          `${gap.toFixed(0)} s until the next ${pulse.word} (line ${L.indexOf(b) + 1}) (rule: every 30-${pulse.warn} s, never over ${pulse.error})`); // prettier-ignore
     }
-  } else if (newFormat) add("error", 0, "", "NO-SURPRISES", "no line is tagged surprise");
+  }
 
   const stingLine = L.find((l) => /title (?:sting|card)/i.test(l.visual));
   const hookLines = L.filter((l) => l.sec === L[0]?.sec);
   const hookEndLine = stingLine ?? hookLines.at(-1);
   const hookEnd = hookEndLine ? hookEndLine.start + hookEndLine.dur : 0;
-  if (hookEndLine && hookEnd > HOOK_END_BY)
+  if (hookEndLine && hookEnd > hookEndBy)
     add("warning", hookEnd, hookEndLine.id, "HOOK-LONG",
-      `the cold open runs to ${fmt(hookEnd)} before the title (rule: by ${fmt(HOOK_END_BY)})`); // prettier-ignore
+      `the cold open runs to ${fmt(hookEnd)} before the title (rule: by ${fmt(hookEndBy)})`); // prettier-ignore
 
   // ---- sentences ----
   const allSent: [number, Line, string][] = [];
@@ -432,24 +446,24 @@ export function lintScriptReport(
   for (const [t, l, s] of allSent) {
     const low = s.toLowerCase().replaceAll("-", " ").replaceAll("–", " ");
     const n = lintWords(s).length;
-    const early = t < HOOK_CLEAN_UNTIL;
-    if (YEAR_OPENER.test(low)) add("error", t, l.id, "YEAR-OPENER", `sentence opens with a year: "${s.slice(0, 60)}"`);
-    else if (early && YEAR.test(low))
-      add("error", t, l.id, "HOOK-HISTORY", `a year in the first ${HOOK_CLEAN_UNTIL.toFixed(0)} s: "${s.slice(0, 60)}"`);
+    const early = t < hookCleanUntil;
+    if (rules.yearOpener && YEAR_OPENER.test(low)) add(rules.yearOpener, t, l.id, "YEAR-OPENER", `sentence opens with a year: "${s.slice(0, 60)}"`);
+    else if (rules.yearInHook && early && YEAR.test(low))
+      add(rules.yearInHook, t, l.id, "HOOK-HISTORY", `a year in the first ${hookCleanUntil.toFixed(0)} s: "${s.slice(0, 60)}"`);
     for (const p of THROAT)
       if (s.toLowerCase().includes(p))
         add(early ? "error" : "warning", t, l.id, "THROAT-CLEAR", `"${p}": cut it, start with the idea`);
-    if (early && DEFINITION.test(s.toLowerCase()))
+    if (rules.definitionInHook && early && DEFINITION.test(s.toLowerCase()))
       add("warning", t, l.id, "HOOK-DEFINITION", "a definition in the hook: show the strange thing first");
     if (n > SENT_ERR) add("error", t, l.id, "LONG-SENTENCE", `${n} words (rule: under ${SENT_WARN}, never over ${SENT_ERR})`);
     else if (n > SENT_WARN) add("warning", t, l.id, "LONG-SENTENCE", `${n} words (rule: under ${SENT_WARN})`);
     const runs = numberRuns(s);
-    if (runs.length > 1)
+    if (rules.multiNumber && runs.length > 1)
       add("warning", t, l.id, "MULTI-NUMBER", `${runs.length} numbers in one sentence (${runs.map((r) => r.join(" ")).join(", ")})`);
   } // prettier-ignore
 
   // big numbers need a human-scale comparison in the same or the next line
-  L.forEach((l, i) => {
+  if (rules.bareNumber) L.forEach((l, i) => {
     const big = sentences(l.text).flatMap((s) => numberRuns(s)).filter(isBig);
     if (!big.length) return;
     const near = l.text + " " + (L[i + 1]?.text ?? "");
@@ -469,26 +483,31 @@ export function lintScriptReport(
   } // prettier-ignore
 
   // ---- every act ends on an open loop ----
-  sections.forEach((title, si) => {
-    const secLines = L.filter((l) => l.sec === si);
-    if (!secLines.length || si === L.at(-1)!.sec || /ending|outro|end screen|credits/i.test(title))
-      return;
-    const last = secLines.at(-1)!;
-    const sents = sentences(last.text).map((s) => s.toLowerCase());
-    if (!(
-      last.text.includes("?") ||
-      last.jobs.some((j) => LOOP_JOBS.has(j)) ||
-      sents.some((s) => /^(?:but|so)\b/.test(s)) ||
-      PROMISE.test(last.text.toLowerCase())
-    ))
-      add(
-        "warning",
-        last.start,
-        last.id,
-        "OPEN-LOOP",
-        `act "${title}" ends without a question or a "But…"`,
-      );
-  });
+  if (rules.openLoops)
+    sections.forEach((title, si) => {
+      const secLines = L.filter((l) => l.sec === si);
+      if (
+        !secLines.length ||
+        si === L.at(-1)!.sec ||
+        /ending|outro|end screen|credits/i.test(title)
+      )
+        return;
+      const last = secLines.at(-1)!;
+      const sents = sentences(last.text).map((s) => s.toLowerCase());
+      if (!(
+        last.text.includes("?") ||
+        last.jobs.some((j) => LOOP_JOBS.has(j)) ||
+        sents.some((s) => /^(?:but|so)\b/.test(s)) ||
+        PROMISE.test(last.text.toLowerCase())
+      ))
+        add(
+          "warning",
+          last.start,
+          last.id,
+          "OPEN-LOOP",
+          `act "${title}" ends without a question or a "But…"`,
+        );
+    });
 
   // ---- names ----
   const ok = new Set([...NAMES_OK, ...ctx.settings.dictionary.map((w) => w.toLowerCase())]);
@@ -497,13 +516,14 @@ export function lintScriptReport(
     ok,
     ctx.properNouns ? new Set(ctx.properNouns.map((w) => w.toLowerCase())) : null,
   );
-  for (const n of names)
-    if (n.t < HOOK_CLEAN_UNTIL)
-      add("warning", n.t, n.lineId, "HOOK-NAMES", `'${n.name}' in the first ${HOOK_CLEAN_UNTIL.toFixed(0)} s (no names in the hook)`); // prettier-ignore
+  if (rules.namesInHook)
+    for (const n of names)
+      if (n.t < hookCleanUntil)
+        add("warning", n.t, n.lineId, "HOOK-NAMES", `'${n.name}' in the first ${hookCleanUntil.toFixed(0)} s (no names in the hook)`); // prettier-ignore
   const earlyNames = names.filter((n) => n.t < NAMES_WINDOW).map((n) => n.name);
-  if (earlyNames.length > NAMES_MAX)
+  if (rules.namesMax !== null && earlyNames.length > rules.namesMax)
     add("warning", NAMES_WINDOW, "", "NAMES-EARLY",
-      `${earlyNames.length} names in the first ${(NAMES_WINDOW / 60).toFixed(0)} min (max ${NAMES_MAX}): ${earlyNames.join(", ")}`); // prettier-ignore
+      `${earlyNames.length} names in the first ${(NAMES_WINDOW / 60).toFixed(0)} min (max ${rules.namesMax}): ${earlyNames.join(", ")}`); // prettier-ignore
 
   // ---- length: narration + demo holds + title card + end screen ----
   const holds = L.reduce(
@@ -512,7 +532,7 @@ export function lintScriptReport(
       [...l.visual.matchAll(/Hold (\d+(?:\.\d+)?) ?s/g)].reduce((h, m) => h + Number(m[1]), 0),
     0,
   );
-  const outro = ctx.format === "explainer" ? OUTRO_SECONDS : 0;
+  const outro = spec.endScreen;
   const final = end + holds + outro;
   const [min, max] = range;
   if (ctx.checkLength !== false && L.length) {
@@ -560,7 +580,7 @@ export function lintScriptReport(
       final,
       avg,
       surprises: surprises.length,
-      firstSurprise: surprises[0]?.start ?? null,
+      firstSurprise: first?.start ?? null,
       maxGap: gaps.length ? Math.max(...gaps) : null,
       hookEnd,
       names: names.map((n) => ({ name: n.name, time: n.t, lineId: n.lineId })),

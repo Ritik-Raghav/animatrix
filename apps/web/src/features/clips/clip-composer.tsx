@@ -5,9 +5,12 @@ import {
   wordCount,
   wordsPerMinute,
   type ClipFormat,
+  type Tone,
 } from "@animatrix/shared";
 import { ChevronDown, Clock, RectangleHorizontal, RectangleVertical } from "lucide-react";
 import { useId, useRef, useState, type ReactNode } from "react";
+import { ChoiceMenu, choiceTrigger, type Choice } from "@/components/choice-menu";
+import { ToneMenu } from "@/components/direction-menus";
 import { Button } from "@/components/ui/button";
 import {
   Menu,
@@ -21,16 +24,13 @@ import {
 import { cn } from "@/lib/cn";
 import { lengthLabel } from "./clip-status";
 
-const SHAPES = [
-  { value: "explainer", label: "Landscape", detail: "16:9, for YouTube", Icon: RectangleHorizontal },
-  { value: "short", label: "Portrait", detail: "9:16, for Shorts and Reels", Icon: RectangleVertical },
-] as const; // prettier-ignore
+const SHAPES: Choice<ClipFormat>[] = [
+  { value: "explainer", label: "Landscape", hint: "16:9", detail: "For YouTube", icon: RectangleHorizontal },
+  { value: "short", label: "Portrait", hint: "9:16", detail: "For Shorts and Reels", icon: RectangleVertical },
+]; // prettier-ignore
 
 /** Faster than this is hard to voice clearly; slower leaves the visuals room. */
 const FAST_WPM = 190;
-
-const trigger =
-  "h-8 gap-1.5 px-2 text-13 text-text-2 data-[state=open]:bg-panel-2 data-[state=open]:text-text pointer-coarse:h-11";
 
 function LengthMenu({
   value,
@@ -56,7 +56,7 @@ function LengthMenu({
       <MenuTrigger asChild disabled={disabled}>
         <Button
           variant="ghost"
-          className={trigger}
+          className={choiceTrigger}
           aria-label={`Length: ${lengthLabel(value)}`}
           icon={<Clock aria-hidden />}
         >
@@ -105,55 +105,15 @@ function LengthMenu({
   );
 }
 
-function ShapeMenu({
-  value,
-  onChange,
-  disabled,
-}: {
-  value: ClipFormat;
-  onChange: (f: ClipFormat) => void;
-  disabled?: boolean;
-}) {
-  const current = SHAPES.find((s) => s.value === value)!;
-  return (
-    <Menu>
-      <MenuTrigger asChild disabled={disabled}>
-        <Button
-          variant="ghost"
-          className={trigger}
-          aria-label={`Shape: ${current.label}, ${current.detail}`}
-          icon={<current.Icon aria-hidden />}
-        >
-          {current.label}
-          <ChevronDown aria-hidden className="text-text-2" />
-        </Button>
-      </MenuTrigger>
-      <MenuContent className="w-64">
-        <MenuLabel>Shape</MenuLabel>
-        <MenuRadioGroup value={value} onValueChange={(v) => onChange(v as ClipFormat)}>
-          {SHAPES.map(({ value: option, label, detail, Icon }) => (
-            <MenuRadioItem key={option} value={option} className="items-start py-2">
-              <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-text-2" />
-              <span className="grid gap-0.5">
-                <span className="font-medium">{label}</span>
-                <span className="text-12 text-text-2">{detail}</span>
-              </span>
-            </MenuRadioItem>
-          ))}
-        </MenuRadioGroup>
-      </MenuContent>
-    </Menu>
-  );
-}
-
 export interface ClipDraft {
   script: string;
   seconds: number;
   format: ClipFormat;
+  tone: Tone;
 }
 
 /**
- * The script, its length and its shape, in the Home composer's frame. Used to start an
+ * The script, its length, shape and tone, in the Home composer's frame. Used to start an
  * animation and, with `note`, to generate one again.
  */
 export function ClipComposer({
@@ -179,6 +139,7 @@ export function ClipComposer({
   const [script, setScript] = useState(initial.script);
   const [seconds, setSeconds] = useState(initial.seconds);
   const [format, setFormat] = useState<ClipFormat>(initial.format);
+  const [tone, setTone] = useState<Tone>(initial.tone);
   const [change, setChange] = useState("");
   const [invalid, setInvalid] = useState<string | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -197,7 +158,13 @@ export function ClipComposer({
       return;
     }
     setInvalid(null);
-    onSubmit({ script: text, seconds, format, ...(change.trim() ? { note: change.trim() } : {}) });
+    onSubmit({
+      script: text,
+      seconds,
+      format,
+      tone,
+      ...(change.trim() ? { note: change.trim() } : {}),
+    });
   };
 
   return (
@@ -263,7 +230,15 @@ export function ClipComposer({
       )}
       <div className="flex flex-wrap items-center gap-x-1 gap-y-2 px-2 pb-2 sm:px-3 sm:pb-3">
         <LengthMenu value={seconds} onChange={setSeconds} disabled={locked} />
-        <ShapeMenu value={format} onChange={setFormat} disabled={locked} />
+        <ChoiceMenu
+          name="Shape"
+          icon={RectangleHorizontal}
+          options={SHAPES}
+          value={format}
+          onChange={setFormat}
+          disabled={locked}
+        />
+        <ToneMenu value={tone} onChange={setTone} disabled={locked} />
         <div className="ml-auto flex items-center gap-3 max-sm:w-full">
           {words > 0 && (
             <span className="text-right text-13 tabular-nums text-text-2 max-sm:mr-auto max-sm:text-left">

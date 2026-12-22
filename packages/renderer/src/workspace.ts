@@ -82,7 +82,7 @@ export type Line = {
 export const LINES: Line[] = clock.lines;
 /** The ${studioProfile.titleCardSeconds} s title card after the cold open (null for a Short). */
 export const TITLE: {after: string; startF: number; endF: number} | null = clock.title;
-/** The ${studioProfile.endScreenSeconds} s end screen after the last line: a subscribe button and 2 video slots. */
+/** The end screen after the last line, with room for a subscribe button and 2 video slots (null for a Short). */
 export const END_SCREEN: {startF: number; endF: number} | null = clock.endScreen;
 export const TOTAL_FRAMES: number = clock.totalFrames;
 export const BATCHES: {index: number; firstLine: string; lastLine: string; startF: number; endF: number; sections: string[]}[] =

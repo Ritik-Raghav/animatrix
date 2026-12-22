@@ -53,7 +53,13 @@ export function SamplePitch({ registry, chain }: { registry: Registry; chain: St
       return;
     }
     setInvalid(false);
-    draft.submit({ topic: topic.trim(), format });
+    draft.submit({
+      topic: topic.trim(),
+      format,
+      genre: "general",
+      tone: "curious",
+      length: "full",
+    });
   }
 
   return (

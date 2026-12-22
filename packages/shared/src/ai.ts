@@ -1,3 +1,4 @@
+import { directionFields } from "./direction";
 import { renderPresetSchema } from "./render";
 import { rewriteInputSchema } from "./script";
 import { researchInputSchema } from "./research";
@@ -219,6 +220,7 @@ export const samplePitchBodySchema = z.object({
   count: z.literal([1, 3]).optional(),
   topic: z.string().trim().min(3, "Describe the topic first.").max(500),
   format: z.enum(["explainer", "short"]).default("explainer"),
+  ...directionFields,
 });
 export type SamplePitchBody = z.infer<typeof samplePitchBodySchema>;
 

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { durationRange } from "./research";
+import { videoSpec, type VideoShape } from "./direction";
 
 export const scriptSettingsSchema = z.object({
   // script_lint.py's estimate when no voice has been measured yet.
@@ -13,10 +13,17 @@ export type ScriptSettings = z.infer<typeof scriptSettingsSchema>;
 export function scriptSettings(profile: unknown) {
   return scriptSettingsSchema.safeParse(profile).data ?? scriptSettingsSchema.parse({});
 }
-export function scriptRange(format: "short" | "explainer", s: ScriptSettings) {
-  if (format === "explainer" && s.minMinutes && s.maxMinutes && s.maxMinutes >= s.minMinutes)
+/** The target length in seconds. The workspace's own range replaces the full length only. */
+export function scriptRange(shape: VideoShape, s: ScriptSettings) {
+  const spec = videoSpec(shape);
+  if (
+    spec === videoSpec("explainer") &&
+    s.minMinutes &&
+    s.maxMinutes &&
+    s.maxMinutes >= s.minMinutes
+  )
     return [60 * s.minMinutes, 60 * s.maxMinutes] as const;
-  return durationRange(format);
+  return spec.range;
 }
 export const scriptLineSchema = z.object({
   id: z.uuid(),

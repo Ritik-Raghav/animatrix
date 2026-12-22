@@ -37,10 +37,14 @@ export const publishingDraftSchema = z.object({
 export const publishingSchema = publishingDraftSchema
   .extend({
     renderId: z.uuid(),
+    /** What the cover art sits on: a field of stars, or plain colour. */
+    backdrop: z.enum(["stars", "plain"]).default("stars"),
+    /** The video is about AI, so its description may name it (never as how it was made). */
+    aboutAi: z.boolean().default(false),
     titleIndex: z.int().min(0).max(9),
     thumbnailIndex: z.int().min(0).max(2),
     idea: z.string().max(300),
-    subscribe: line,
+    subscribe: line.or(z.literal("")),
     zone: z.string().max(80),
   })
   .refine(
@@ -48,8 +52,6 @@ export const publishingSchema = publishingDraftSchema
     "Choose a title and use one to three words per cover.",
   );
 export type PublishingKit = z.infer<typeof publishingSchema>;
-export const subscribeLine =
-  "Subscribe to The Numb Neuron for more simple questions with strange answers.";
 export function stampChapter(seconds: number) {
   return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
 }
@@ -70,11 +72,18 @@ export function chapterList(
   }
   return chapters.length >= 3 ? chapters : [];
 }
-export function descriptionProblem(text: string) {
+const AI = /\b(?:AI|artificial intelligence)\b/i;
+/** "This video was made with AI" and the like: never said, even in a video about AI. */
+const MADE_WITH_AI =
+  /\b(?:this|our)\s+(?:video|short|narration|voice|animation|script)\b[^.\n]{0,40}\b(?:made|created|generated|written|voiced|narrated|animated|produced)\b[^.\n]{0,20}\b(?:AI|artificial intelligence)\b/i;
+/** Whether a video is about AI, from what the creator asked for. */
+export const isAboutAi = (text: string) =>
+  AI.test(text) || /\b(?:machine learning|neural networks?|language models?|chatbots?|chatgpt|llms?)\b/i.test(text); // prettier-ignore
+export function descriptionProblem(text: string, aboutAi = false) {
   return (
-    /[<>]|\b(?:AI|artificial intelligence)\b|^\s*(?:sources?|references?|fact notes?)\s*:?(\s|$)/im.test(
-      text,
-    ) || text.length > 5000
+    /[<>]|^\s*(?:sources?|references?|fact notes?)\s*:?(\s|$)/im.test(text) ||
+    (aboutAi ? MADE_WITH_AI : AI).test(text) ||
+    text.length > 5000
   );
 }
 const clock = (ms: number) => new Date(ms).toISOString().slice(11, 23);
@@ -230,7 +239,7 @@ export function publishingFiles(
   }
   const problem = !validZone
     ? "Enter a valid audience time zone."
-    : descriptionProblem(description)
+    : descriptionProblem(description, kit.aboutAi)
       ? "Remove AI mentions, source lists or angle brackets and keep the description under 5,000 characters."
       : !subs.cues.length || subs.cues.some((c) => c.end <= c.start)
         ? "Check the caption timings."

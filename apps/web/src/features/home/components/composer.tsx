@@ -1,4 +1,4 @@
-import type { Pitch } from "@animatrix/shared";
+import { GENRES, type Genre, type Pitch, type SamplePitchBody, type Tone } from "@animatrix/shared";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowUp } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
@@ -12,40 +12,38 @@ import { cn } from "@/lib/cn";
 import { scriptEstimate, SAMPLE_WORDS_PER_MINUTE } from "../format";
 import { isMac } from "@/lib/use-hotkey";
 import { splitScript } from "../format";
-import type { ComposerMode, VideoFormat } from "../types";
+import type { ComposerMode } from "../types";
 import { useCreateProject } from "../../projects/project-api";
 import { useHomeDraft } from "../use-home-draft";
 import { useStudioChange, useStudioOverview } from "../use-studio";
-import { FormatMenu } from "./composer-options";
+import { FormatMenu, GenreMenu, ToneMenu, type FormatChoice } from "@/components/direction-menus";
 
 const MODES = [
   { value: "topic", label: "Topic" },
   { value: "script", label: "Script" },
 ] as const;
 
-const PLACEHOLDER: Record<ComposerMode, string> = {
-  topic: "Why does the Sun keep shining?",
-  script: "Paste your script here, including any paragraph breaks.",
-};
-
 const SUBMIT: Record<ComposerMode, string> = {
   topic: "Draft pitches",
   script: "Break into lines",
 };
 
+/** What kind of video the topic becomes: its shape and length, genre and tone. */
+export type VideoKind = FormatChoice & { genre: Genre; tone: Tone };
+
 export function Composer({
   value,
   mode,
   setMode,
-  format,
-  setFormat,
+  kind,
+  setKind,
   onChange,
   inputRef,
 }: {
   value: string;
   mode: ComposerMode;
-  format: VideoFormat;
-  setFormat: (value: VideoFormat) => void;
+  kind: VideoKind;
+  setKind: (value: Partial<VideoKind>) => void;
   setMode: (mode: ComposerMode) => void;
   onChange: (value: string) => void;
   inputRef: RefObject<HTMLTextAreaElement | null>;
@@ -110,7 +108,8 @@ export function Composer({
       setLines(splitScript(text));
       return;
     }
-    draft.submit({ topic: text, format, count: 3 });
+    const { format, length, genre, tone } = kind;
+    draft.submit({ topic: text, format, length, genre, tone, count: 3 });
   };
   return (
     <>
@@ -155,7 +154,11 @@ export function Composer({
               submit();
             }
           }}
-          placeholder={PLACEHOLDER[mode]}
+          placeholder={
+            mode === "topic"
+              ? GENRES[kind.genre].example
+              : "Paste your script here, including any paragraph breaks."
+          }
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : undefined}
           rows={3}
@@ -181,7 +184,21 @@ export function Composer({
               setMode(next);
             }}
           />
-          <FormatMenu value={format} onChange={setFormat} disabled={draft.running} />
+          <FormatMenu value={kind} onChange={setKind} disabled={draft.running} />
+          {mode === "topic" && (
+            <>
+              <GenreMenu
+                value={kind.genre}
+                onChange={(genre) => setKind({ genre })}
+                disabled={draft.running}
+              />
+              <ToneMenu
+                value={kind.tone}
+                onChange={(tone) => setKind({ tone })}
+                disabled={draft.running}
+              />
+            </>
+          )}
           <div className="ml-auto flex items-center gap-3 max-sm:w-full">
             {estimate && (
               <span className="text-right text-13 tabular-nums text-text-2 max-sm:mr-auto max-sm:text-left">
@@ -244,13 +261,7 @@ export function Composer({
           )}
           <PitchOutcome
             draft={draft}
-            action={(pitch) => (
-              <SavePitch
-                pitch={pitch}
-                topic={draft.run?.input.topic ?? pitch.title}
-                format={format}
-              />
-            )}
+            action={(pitch) => draft.run && <SavePitch pitch={pitch} from={draft.run.input} />}
           />
           {(draft.error || draft.job.data?.state === "failed") && (
             <Link
@@ -278,7 +289,8 @@ export function Composer({
   );
 }
 
-function SavePitch({ pitch, topic, format }: { pitch: Pitch; topic: string; format: VideoFormat }) {
+/** `from` is what the pitches were written for, whatever the composer says now. */
+function SavePitch({ pitch, from }: { pitch: Pitch; from: SamplePitchBody }) {
   const overview = useStudioOverview();
   const change = useStudioChange();
   const create = useCreateProject();
@@ -303,8 +315,11 @@ function SavePitch({ pitch, topic, format }: { pitch: Pitch; topic: string; form
           onClick={() =>
             create.mutate(
               {
-                topic: topic.slice(0, 500),
-                format,
+                topic: from.topic,
+                format: from.format,
+                length: from.length,
+                genre: from.genre,
+                tone: from.tone,
                 pitch,
                 ...(topicId ? { topicItemId: topicId } : {}),
               },

@@ -23,4 +23,5 @@ export const STORAGE_KEYS = {
   theme: "animatrix:theme",
   sidebarCollapsed: "animatrix:sidebar-collapsed",
   notifications: "animatrix:notifications",
+  direction: "animatrix:direction",
 } as const;

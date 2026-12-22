@@ -33,6 +33,8 @@ test("Animation: write a script, pick a length and a shape, and generate", async
   await expect(form.getByRole("button", { name: "Length: 45 s" })).toBeVisible();
   await form.getByRole("button", { name: /Shape: Landscape/ }).click();
   await page.getByRole("menuitemradio", { name: /Portrait/ }).click();
+  await form.getByRole("button", { name: "Tone: Curious" }).click();
+  await page.getByRole("menuitemradio", { name: "Horror" }).click();
   await expect(form).toContainText("10 words");
   await form.getByRole("button", { name: "Generate" }).click();
   await expect
@@ -41,6 +43,7 @@ test("Animation: write a script, pick a length and a shape, and generate", async
       script: "Stars shine because they are hot. Their light is old.",
       seconds: 45,
       format: "short",
+      tone: "horror",
     });
   await expect(page).toHaveURL(new RegExp(`/animation/${created.id}$`));
   await expect(page.getByRole("progressbar", { name: "Animation progress" })).toHaveAttribute(
@@ -88,6 +91,7 @@ test("Animation: preview, render in 4K, download, and generate again with a note
         script: clip.script,
         seconds: 20,
         format: "short",
+        tone: "curious",
         note: "Slower pull back to the stars",
       },
     });

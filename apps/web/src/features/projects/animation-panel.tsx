@@ -260,8 +260,8 @@ export function AnimationPanel(props: StoryProps) {
         <Button onClick={() => onOpen("styleframes")}>Open Style frames</Button>
       </div>
     );
-  const format = project.brief.format;
-  const ranges = animationBatches(videoClock(timeline, format), format);
+  const { brief } = project;
+  const ranges = animationBatches(videoClock(timeline, brief), brief);
   const batches: Pick<AnimationBatch, "index" | "sections" | "startF" | "endF" | "review">[] =
     animation?.batches ?? ranges.map((r) => ({ ...r, review: "pending" as const }));
   const next = batches.findIndex((b) => b.review !== "approved");

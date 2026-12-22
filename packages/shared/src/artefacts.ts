@@ -1,3 +1,4 @@
+import { videoSpec, type VideoShape } from "./direction";
 import { z } from "zod";
 
 /*
@@ -53,9 +54,9 @@ export type PitchSet = z.infer<typeof pitchSetSchema>;
 export function pitchProblems(
   set: PitchSet,
   expected: number,
-  format: "explainer" | "short" = "explainer",
+  shape: VideoShape = "explainer",
 ): string[] {
-  const [least, most] = format === "short" ? [3, 4] : [5, 9];
+  const [least, most] = videoSpec(shape).stops;
   const problems: string[] = [];
   if (set.pitches.length !== expected) {
     problems.push(`Expected ${expected} pitches, got ${set.pitches.length}.`);

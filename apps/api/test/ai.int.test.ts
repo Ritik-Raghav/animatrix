@@ -362,7 +362,14 @@ describe("AI providers API against real Postgres (F04)", () => {
         kind: "sample_pitch",
         jobId: res.body.jobId,
         workspaceId: LOCAL_WORKSPACE.id,
-        input: { topic: "Why is the sky dark?", format: "short" },
+        // Left out, the direction is what the studio always made (F06-T08).
+        input: {
+          topic: "Why is the sky dark?",
+          format: "short",
+          genre: "science",
+          tone: "curious",
+          length: "full",
+        },
       },
     ]);
     const job = jobViewSchema.parse(
