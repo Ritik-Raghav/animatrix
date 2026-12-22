@@ -70,22 +70,21 @@ export function DeleteLocalModel({
             className="h-11 px-4"
             loading={remove.isPending}
             disabled={stages.isPending}
+            // mutateAsync, not mutate with callbacks: the success refresh removes this model's row,
+            // which unmounts this dialog, and per-call callbacks are skipped after an unmount.
             onClick={() =>
-              remove.mutate(
-                { model, release: using.length > 0 },
-                {
-                  onSuccess: ({ freedBytes, released }) => {
-                    toast(`${model} deleted`, {
-                      description:
-                        [freedNote(freedBytes), released.length ? `Removed from ${released.map((s) => STAGE_LABEL[s]).join(", ")}.` : ""] // prettier-ignore
-                          .filter(Boolean)
-                          .join(" ") || undefined,
-                    });
-                    onClose();
-                  },
-                  onError: (err) =>
-                    toast.error(`${model} wasn’t deleted`, { description: err.message }),
+              remove.mutateAsync({ model, release: using.length > 0 }).then(
+                ({ freedBytes, released }) => {
+                  toast(`${model} deleted`, {
+                    description:
+                      [freedNote(freedBytes), released.length ? `Removed from ${released.map((s) => STAGE_LABEL[s]).join(", ")}.` : ""] // prettier-ignore
+                        .filter(Boolean)
+                        .join(" ") || undefined,
+                  });
+                  onClose();
                 },
+                (err: Error) =>
+                  toast.error(`${model} wasn’t deleted`, { description: err.message }),
               )
             }
           >
